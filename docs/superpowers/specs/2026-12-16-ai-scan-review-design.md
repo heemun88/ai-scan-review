@@ -44,7 +44,7 @@ Modules expose public contracts through `index.ts`. Review depends on no framewo
 
 ## 4. Submission and HTTP contract
 
-Accept HTTPS GitHub owner/repository URLs only. Reject credentials, custom ports, query strings, fragments, ambiguous paths, unsupported hosts and branch or commit selectors. Normalize case, trailing slash and optional .git suffix before deduplication. Use the canonical owner/repository pair as the active key. Resolve public visibility and default-branch SHA through trusted metadata. Never use a user-supplied host for outbound requests.
+Accept HTTPS GitHub owner/repository URLs only. Reject credentials, custom ports, query strings, fragments, ambiguous paths, unsupported hosts and branch or commit selectors. Normalize case, trailing slash and optional .git suffix before deduplication. Use the canonical owner/repository pair as the active key. For a real review use GitHub public repository metadata and its default-branch head at first resolution. A source report for a different SHA is stale regardless of its age. Display evidence dates even for matching revisions. A branch change after pinning does not invalidate this job. The reserved sample URL resolves exclusively against a bundled manifest with its own branch, SHA, dates and synthetic origin, without network access. The offline sample also skips AI. Never use a user-supplied host for outbound requests.
 
 | Endpoint | Contract |
 |---|---|
@@ -83,8 +83,8 @@ Use one QueueEvents subscriber per API instance and a local registry keyed by sc
 A normalized finding carries a stable ID, source, source rule or advisory ID, original severity, normalized severity, title, plain-language description, affected component or location, evidence reference and optional remediation. Retain source provenance and timestamps. Exclude secrets, raw snippets and untrusted markup from the UI, logs and provider input.
 
 1. Map explicit Critical, High, Medium and Low labels directly. Keep informational findings separate. Preserve unmatched labels as Unknown with the original label visible. Document and fixture-test any source-specific translation. Unknown is never silently equivalent to Low.
-2. Collapse exact duplicate observations by source, rule, component, version and location. Preserve distinct locations and cross-source evidence. Count unique findings after deduplication.
-3. Group only findings with the same affected target and compatible documented remedy. Different fixed versions or unclear remedies stay separate. Give missing remediation a manual review action with a link to the source details.
+2. Collapse exact duplicate observations using a canonical representation of all normalized evidence fields including source, rule, component, version, location, original severity and remedy. Derive stable IDs from this representation, independent of input order. Preserve conflicting severities and fixes as separate observations and flag the conflict for manual review. Preserve distinct locations and cross-source evidence. Count unique findings after deduplication.
+3. Group only findings with the same affected target and compatible documented remedy. Conflicting observations, different fixed versions or unclear remedies stay separate. Give missing remediation a manual review action with a link to the source details.
 4. Assign each action the highest known severity in its group. Sort descending by severity, then descending by unique finding count, then by stable action ID. Display unknown counts separately. No weighted risk score or separate priority scale.
 5. Present counts and highest known severity as reported evidence. If all severities are unknown, say so. If no findings remain, return empty actions. A template supplies a readable summary even without AI.
 
@@ -101,6 +101,8 @@ Build an allowlisted, bounded input from normalized facts, action IDs and findin
 | Valid response | AI_ENRICHED with provider and model |
 | Disabled or no key | DETERMINISTIC with disabled or missing-key reason |
 | Timeout, provider error, invalid output or budget exceeded | DETERMINISTIC with safe reason |
+
+Validate and size-check the deterministic result first. Reserve the last five seconds of the attempt for finalization and skip AI if that window has begun. Bound the provider deadline by both the configured timeout and the start of this window. If enrichment exceeds the final byte limit or arrives too late, discard it and publish the prevalidated fallback within the same attempt.
 
 AI failure never retries the entire job or hides a completed deterministic review. Keep credentials worker-only. Inform users when sanitized data may leave the service. In CI use a fake provider and assert the exact data boundary. Verify a live response separately only when a configured key and approved sample are available.
 
@@ -137,6 +139,9 @@ Run with `docker compose up --build`. Provide make up, down, logs, lint, test an
 | Ten concurrent equivalent URLs | One active job and a common ID, a new ID after completion |
 | Reload or API restart | Same URL restores the current state and a terminal report remains accessible |
 | Worker crash | Kill an isolated worker process after RUNNING and before completion, start a replacement on the same Redis, observe one final report under the same ID without resubmission |
+| Pinned evidence | Advance the branch between attempts and verify the retry keeps its original SHA and evidence IDs |
+| Conflicting findings | Shuffle observations with conflicting fixes and severities and verify identical counts, stable IDs and separate actions |
+| AI budgets | Oversized enrichment and a provider exceeding the reserved deadline each yield a bounded deterministic report in the same attempt |
 | Retry policy | Two transient failures then success, exhausted retries, zero retries and permanent errors follow their separate paths |
 | One required report fails | No final report after failure, even if the other source succeeded |
 | AI behavior | Valid grounded references enrich the report, missing key, invalid IDs and timeout preserve deterministic results without job retry |

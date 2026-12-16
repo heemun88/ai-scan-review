@@ -19,7 +19,8 @@ async function freePort() {
 }
 
 function launch(role: string, redisUrl: string, port: number) {
-  const child = spawn(process.execPath, ["--import", "tsx", `src/${role}.ts`], {
+  const preload = role === "worker" ? ["--import", "./tests/fixtures/github.ts"] : [];
+  const child = spawn(process.execPath, ["--import", "tsx", ...preload, `src/${role}.ts`], {
     env: { PATH: process.env.PATH, REDIS_URL: redisUrl, PORT: String(port) },
   });
   let output = "";
@@ -53,7 +54,7 @@ it.each([true, false])(
     try {
       await vi.waitFor(
         async () => {
-          expect(worker.output()).toContain("SCAN_UNAVAILABLE");
+          expect(worker.output()).toContain("Download worker started");
           expect((await fetch(`${base}/health`)).status).toBe(online ? 200 : 503);
         },
         { timeout: 8000, interval: 100 },
@@ -63,8 +64,21 @@ it.each([true, false])(
         headers: { "content-type": "application/json", authorization: "secret-marker" },
         body: JSON.stringify({ repositoryUrl: "https://github.com/user/secret-marker" }),
       });
-      expect(response.status).toBe(503);
-      expect(await response.json()).toMatchObject({ code: "SCAN_UNAVAILABLE" });
+      expect(response.status).toBe(online ? 202 : 503);
+      if (online) {
+        const { id } = await response.json();
+        await vi.waitFor(
+          async () => {
+            const snapshot = await fetch(`${base}/api/scans/${id}`);
+            expect(await snapshot.json()).toMatchObject({
+              status: "DOWNLOADED",
+              mode: "download",
+              commitSha: "a".repeat(40),
+            });
+          },
+          { timeout: 5000 },
+        );
+      } else expect(await response.json()).toMatchObject({ code: "QUEUE_UNAVAILABLE" });
       await vi.waitFor(() => expect(api.output()).toContain(response.headers.get("x-request-id")));
     } finally {
       await Promise.all([api.stop(), worker.stop()]);
@@ -76,17 +90,14 @@ it.each([true, false])(
 
 it("drains an active attempt and leaves queued jobs unclaimed", async () => {
   const settings = config({ WORKER_CONCURRENCY: "1", LOG_LEVEL: "silent" });
-  const queue = new RedisScanQueue(settings);
+  const queue = new RedisScanQueue(settings, "download");
   const gate = Promise.withResolvers<void>();
   const entered = Promise.withResolvers<void>();
   const worker = startWorker(settings, {
-    async resolve() {
+    async request() {
       entered.resolve();
       await gate.promise;
-      throw Error("secret-marker");
-    },
-    async reports() {
-      throw Error("unexpected");
+      return new Response(null, { status: 404 });
     },
   });
   try {

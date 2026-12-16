@@ -3,16 +3,15 @@ import {
   type FailureCode,
   failureMessages,
   type ScanProgress,
-  type ScanResult,
   type ScanSnapshot,
   type SourceStatus,
   stages,
 } from "../../modules/scans/index.js";
-import type { ScanData } from "./queue.js";
+import type { JobResult, ScanData } from "./queue.js";
 
 const iso = (ms: number) => new Date(ms).toISOString();
 export async function readSnapshot(
-  queue: Queue<ScanData, ScanResult>,
+  queue: Queue<ScanData, JobResult>,
   id: string,
 ): Promise<ScanSnapshot | undefined> {
   // Retry a torn read if a worker transitioned while we read the job hash.
@@ -37,6 +36,7 @@ export async function readSnapshot(
     const base = {
       id,
       repository: job.data.repository,
+      mode: job.name === "download" ? ("download" as const) : undefined,
       commitSha: job.data.commitSha,
       attempt: job.attemptsStarted,
       maxAttempts: job.opts.attempts ?? 1,
@@ -51,6 +51,18 @@ export async function readSnapshot(
     };
     switch (state) {
       case "completed":
+        if ("archiveBytes" in job.returnvalue) {
+          if (!job.data.commitSha) throw new Error("Missing pinned commit");
+          return {
+            ...base,
+            mode: "download",
+            status: "DOWNLOADED",
+            commitSha: job.data.commitSha,
+            completedStages: 1,
+            finishedAt: iso(job.finishedOn ?? job.timestamp),
+            archiveBytes: job.returnvalue.archiveBytes,
+          };
+        }
         return {
           ...base,
           status: "COMPLETED",

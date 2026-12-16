@@ -65,12 +65,15 @@ export const submissionBody = Type.Object(
 export const scanParams = Type.Object({ id });
 export const accepted = Type.Object({
   id,
-  status: Type.String({ enum: ["QUEUED", "RUNNING", "RETRYING", "COMPLETED", "FAILED"] }),
+  status: Type.String({
+    enum: ["QUEUED", "RUNNING", "RETRYING", "DOWNLOADED", "COMPLETED", "FAILED"],
+  }),
   deduplicated: Type.Boolean(),
 });
 const base = {
   id,
   repository: text,
+  mode: Type.Optional(Type.Literal("download")),
   commitSha: optional,
   attempt: number,
   maxAttempts: number,
@@ -91,6 +94,14 @@ export const snapshot = Type.Union([
       code: Type.String({ enum: Object.keys(failureMessages) }),
       message: text,
     }),
+  }),
+  Type.Object({
+    ...base,
+    mode: Type.Literal("download"),
+    status: Type.Literal("DOWNLOADED"),
+    commitSha: Type.String({ pattern: "^[0-9a-f]{40}$" }),
+    archiveBytes: number,
+    finishedAt: time,
   }),
   Type.Object({ ...base, status: Type.Literal("COMPLETED"), finishedAt: time, result }),
 ]);

@@ -3,9 +3,9 @@ import type { WorkerConfig } from "../../src/config/config.js";
 import { buildApp } from "../../src/infrastructure/http/app.js";
 import { RedisScanEvents } from "../../src/infrastructure/queue/events.js";
 import { RedisScanQueue } from "../../src/infrastructure/queue/queue.js";
+import { createScanWorker } from "../../src/infrastructure/queue/worker.js";
 import type { LlmProvider } from "../../src/modules/ai/index.js";
 import type { ScanSnapshot } from "../../src/modules/scans/index.js";
-import { startWorker } from "../../src/worker.js";
 import { pair, sha } from "../fixtures/input.js";
 import { useRedis } from "./redis.js";
 
@@ -40,7 +40,7 @@ it.each(["disabled", "missing-key", "invalid-output", "enriched"] as const)(
     };
     let scanning = false;
     const release = Promise.withResolvers<void>();
-    const worker = startWorker(
+    const worker = createScanWorker(
       settings,
       {
         resolve: async () => sha,

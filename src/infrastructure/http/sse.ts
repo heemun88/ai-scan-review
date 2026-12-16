@@ -65,7 +65,8 @@ function watch(
         const scan = await queue.get(id).catch(() => null);
         if (!clients.size) return;
         if (!scan) return close(scan === null ? "QUEUE_UNAVAILABLE" : "SCAN_NOT_FOUND");
-        const terminal = scan.status === "FAILED" || scan.status === "COMPLETED";
+        const terminal =
+          scan.status === "DOWNLOADED" || scan.status === "FAILED" || scan.status === "COMPLETED";
         const frame = `data: ${serialize({ ...scan })}\n\n`;
         for (const reply of terminal ? clients : recipients) {
           if (!clients.has(reply)) continue;

@@ -14,15 +14,42 @@ interface DownloadOptions {
   maxBytes: number;
   timeoutMs: number;
   signal?: AbortSignal;
+  commitSha?: string;
+  pin?: (sha: string) => Promise<void>;
 }
 
-class DownloadError extends Error {}
+export class DownloadError extends Error {
+  constructor(
+    message: string,
+    readonly kind: "invalid" | "transient" | "inaccessible" | "size" = "invalid",
+    readonly retryAfterMs = 0,
+  ) {
+    super(message);
+  }
+}
+
+function httpError(response: Response) {
+  const { status, headers } = response;
+  const seconds = Number(headers.get("retry-after"));
+  const limited =
+    status === 403 && (headers.has("retry-after") || headers.get("x-ratelimit-remaining") === "0");
+  if (limited || status === 429 || status === 408 || status >= 500) {
+    const retryAfterMs = Number.isFinite(seconds)
+      ? Math.min(2147483647, Math.max(0, seconds * 1000))
+      : 0;
+    return new DownloadError("GitHub download unavailable", "transient", retryAfterMs);
+  }
+  return new DownloadError(
+    `GitHub download failed (HTTP ${status})`,
+    status >= 400 ? "inaccessible" : "invalid",
+  );
+}
 
 function limit(bytes: number) {
   return new Transform({
     transform(chunk: Buffer, _encoding, done) {
       bytes -= chunk.length;
-      if (bytes < 0) return done(new DownloadError("Download exceeded size limit"));
+      if (bytes < 0) return done(new DownloadError("Download exceeded size limit", "size"));
       done(null, chunk);
     },
   });
@@ -31,7 +58,7 @@ function limit(bytes: number) {
 async function body(response: Response) {
   if (response.status !== 200 || !(response.body instanceof ReadableStream)) {
     await response.body?.cancel();
-    throw new DownloadError(`GitHub download failed (HTTP ${response.status})`);
+    throw httpError(response);
   }
   return Readable.fromWeb(response.body);
 }
@@ -58,9 +85,9 @@ async function commit(response: Response, signal: AbortSignal) {
 
 async function archiveUrl(response: Response) {
   await response.body?.cancel();
+  if (response.status !== 302) throw httpError(response);
   const url = URL.parse(response.headers.get("location") ?? "");
   if (
-    response.status !== 302 ||
     url?.origin !== "https://codeload.github.com" ||
     url.protocol !== "https:" ||
     url.username ||
@@ -72,23 +99,40 @@ async function archiveUrl(response: Response) {
 
 export async function downloadRepository(
   url: string,
-  { request = fetch, directory = tmpdir(), maxBytes, timeoutMs, signal: external }: DownloadOptions,
+  {
+    request = fetch,
+    directory = tmpdir(),
+    maxBytes,
+    timeoutMs,
+    signal: external,
+    commitSha,
+    pin,
+  }: DownloadOptions,
 ) {
   const repository = canonicalRepository(url);
   if (!repository) throw new DownloadError("Invalid GitHub repository URL");
   const timeout = AbortSignal.timeout(timeoutMs);
   const signal = external ? AbortSignal.any([external, timeout]) : timeout;
   const api = `https://api.github.com/repos/${repository}`;
-  const get = (endpoint: string) =>
-    request(endpoint, {
-      redirect: "manual",
-      signal,
-      credentials: "omit",
-      headers: { "User-Agent": "ai-scan-review" },
-    });
+  if (commitSha !== undefined && !/^[0-9a-f]{40}$/.test(commitSha))
+    throw new DownloadError("Invalid GitHub commit");
+  const get = async (endpoint: string) => {
+    signal.throwIfAborted();
+    try {
+      return await request(endpoint, {
+        redirect: "manual",
+        signal,
+        credentials: "omit",
+        headers: { "User-Agent": "ai-scan-review" },
+      });
+    } catch {
+      throw new DownloadError("GitHub download unavailable", "transient");
+    }
+  };
   let folder: string | undefined;
   try {
-    const sha = await commit(await get(`${api}/commits?per_page=1`), signal);
+    const sha = commitSha ?? (await commit(await get(`${api}/commits?per_page=1`), signal));
+    if (!commitSha) await pin?.(sha);
     const target = await archiveUrl(await get(`${api}/tarball/${sha}`));
     folder = await mkdtemp(join(directory, "github-download-"));
     const path = join(folder, "source.tar.gz");
@@ -116,8 +160,14 @@ export async function downloadRepository(
     if (signal.aborted)
       throw new DownloadError(
         signal.reason === timeout.reason ? "Download timed out" : "Download cancelled",
+        "transient",
       );
     if (error instanceof DownloadError) throw error;
+    if (
+      error instanceof TypeError ||
+      (error instanceof Error && "code" in error && error.code === "ECONNRESET")
+    )
+      throw new DownloadError("GitHub download interrupted", "transient");
     throw new DownloadError("Download failed or invalid gzip archive");
   }
 }

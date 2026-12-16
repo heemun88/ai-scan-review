@@ -62,7 +62,7 @@ function problem(
 }
 
 it("returns the winning job and Location, limits submissions only and serves terminal failures", async () => {
-  app = await buildApp({ queue, scanAvailable: true, submissionLimit: 1 });
+  app = await buildApp({ queue, submissionLimit: 1 });
   const winning = { id, deduplicated: true, status: "RUNNING" } as const;
   submit.mockResolvedValue(winning);
   const accepted = await app.inject(request);
@@ -100,7 +100,7 @@ it("preserves completed metadata and review fields while removing private proper
 });
 
 it("rejects malformed, unsupported and unavailable submissions without dispatching", async () => {
-  app = await buildApp({ queue });
+  app = await buildApp({ queue, scanAvailable: false });
   for (const payload of [
     {},
     { repositoryUrl: ["secret"] },

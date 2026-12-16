@@ -11,7 +11,7 @@ if (import.meta.main)
     const config = loadConfig("api");
     const log = logger("api", config.logLevel);
     const unavailable = () => log.warn({ code: "QUEUE_UNAVAILABLE" });
-    const queue = new RedisScanQueue(config);
+    const queue = new RedisScanQueue(config, "download");
     queue.queue.on("error", unavailable);
     const events = new RedisScanEvents(config.redisUrl, unavailable);
     const app = await buildApp({ queue, events });

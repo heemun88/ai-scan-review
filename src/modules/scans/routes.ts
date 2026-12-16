@@ -13,7 +13,7 @@ export interface ScanRoutes {
 
 export function registerScanRoutes(
   app: FastifyInstance,
-  { queue, scanAvailable = false, submissionLimit = 10 }: ScanRoutes,
+  { queue, scanAvailable = true, submissionLimit = 10 }: ScanRoutes,
 ) {
   app.post<{ Body: Static<typeof submissionBody> }>(
     "/api/scans",

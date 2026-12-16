@@ -30,6 +30,7 @@ export interface ScanProgress {
 interface Base extends ScanProgress {
   id: string;
   repository: string;
+  mode?: "download";
   commitSha?: string;
   attempt: number;
   maxAttempts: number;
@@ -41,6 +42,13 @@ export type ScanSnapshot = Base &
     | { status: "QUEUED" }
     | { status: "RUNNING" }
     | { status: "RETRYING"; nextRetryAt: string }
+    | {
+        status: "DOWNLOADED";
+        mode: "download";
+        finishedAt: string;
+        commitSha: string;
+        archiveBytes: number;
+      }
     | { status: "COMPLETED"; finishedAt: string; result: ScanResult }
     | { status: "FAILED"; finishedAt: string; error: { code: FailureCode; message: string } }
   );

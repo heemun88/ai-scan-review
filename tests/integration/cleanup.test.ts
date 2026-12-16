@@ -5,8 +5,8 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openAttemptStorage } from "../../src/infrastructure/attempt-storage.js";
 import { RedisScanQueue } from "../../src/infrastructure/queue/queue.js";
+import { createScanWorker } from "../../src/infrastructure/queue/worker.js";
 import { ScanFailure, type ScanInput } from "../../src/modules/scans/index.js";
-import { startWorker } from "../../src/worker.js";
 import { pair, sha } from "../fixtures/input.js";
 import { useRedis, waitForStatus } from "./redis.js";
 
@@ -85,7 +85,7 @@ it("logs a fixed failure code, preserves the result and retries cleanup on resta
 
 describe("worker input lifetime", () => {
   const config = useRedis();
-  let worker: ReturnType<typeof startWorker>;
+  let worker: ReturnType<typeof createScanWorker>;
   let queue: RedisScanQueue;
   afterEach(async () => {
     await worker?.close();
@@ -102,7 +102,7 @@ describe("worker input lifetime", () => {
     const settings = config({ WORKER_CONCURRENCY: "2", SCAN_TIMEOUT_SECONDS: timeout });
     queue = new RedisScanQueue(settings);
     const run = await openAttemptStorage(root, randomUUID(), new Set(), warn);
-    worker = startWorker(settings, {
+    worker = createScanWorker(settings, {
       resolve: async () => sha,
       reports: (context, signal) =>
         run(async (dir) => {

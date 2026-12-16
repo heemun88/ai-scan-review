@@ -1,45 +1,58 @@
-import { rm, stat } from "node:fs/promises";
-import { dirname } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { Redis } from "ioredis";
 import { loadConfig, type WorkerConfig } from "./config/config.js";
-import { DownloadError, downloadRepository } from "./infrastructure/github/download.js";
+import { DownloadError, resolveCommit } from "./infrastructure/github/download.js";
+import { createOpenAIProvider } from "./infrastructure/openai/provider.js";
 import { run } from "./infrastructure/process.js";
-import { createJobWorker } from "./infrastructure/queue/worker.js";
+import { createScanWorker } from "./infrastructure/queue/worker.js";
+import { mockReports } from "./modules/scanners/mock.js";
 import { ScanFailure, TransientFailure } from "./modules/scans/index.js";
 import { logger } from "./shared/logging.js";
 
 interface WorkerOptions {
   request?: typeof fetch;
-  directory?: string;
   signal?: AbortSignal;
 }
 
 export function startWorker(config: WorkerConfig, options: WorkerOptions = {}) {
   const log = logger("worker", config.logLevel);
-  const worker = createJobWorker(config, "download", async ({ repository, commitSha, pin }) => {
-    try {
-      const { path } = await downloadRepository(`https://github.com/${repository}`, {
-        ...options,
-        commitSha,
-        pin,
-        maxBytes: config.maxRepositorySizeMb * 1048576,
-        timeoutMs: config.scanTimeoutSeconds * 1000,
-      });
-      try {
-        return { archiveBytes: (await stat(path)).size };
-      } finally {
-        await rm(dirname(path), { recursive: true, force: true });
-      }
-    } catch (error) {
-      if (error instanceof DownloadError) {
-        if (error.kind === "transient") throw new TransientFailure(error.retryAfterMs);
-        if (error.kind === "size") throw new ScanFailure("SIZE_LIMIT");
-        if (error.kind === "inaccessible") throw new ScanFailure("REPOSITORY_INACCESSIBLE");
-      }
-      throw error;
-    }
-  });
+  const withShutdown = (signal: AbortSignal) =>
+    options.signal ? AbortSignal.any([signal, options.signal]) : signal;
+  const provider =
+    config.aiEnabled && config.openaiApiKey ? createOpenAIProvider(config.openaiApiKey) : undefined;
+  const worker = createScanWorker(
+    config,
+    {
+      async resolve(repository, signal) {
+        try {
+          return await resolveCommit(
+            `https://github.com/${repository}`,
+            withShutdown(signal),
+            options.request,
+          );
+        } catch (error) {
+          if (error instanceof DownloadError) {
+            if (error.kind === "transient") throw new TransientFailure(error.retryAfterMs);
+            if (error.kind === "size") throw new ScanFailure("SIZE_LIMIT");
+            if (error.kind === "inaccessible") throw new ScanFailure("REPOSITORY_INACCESSIBLE");
+          }
+          throw error;
+        }
+      },
+      async reports(context, signal) {
+        try {
+          return await mockReports(context, withShutdown(signal));
+        } catch (error) {
+          if (options.signal?.aborted) throw new TransientFailure();
+          throw error;
+        }
+      },
+    },
+    provider && {
+      generate: (facts, request) =>
+        provider.generate(facts, { ...request, signal: withShutdown(request.signal) }),
+    },
+  );
   worker.on("error", () => log.warn({ code: "QUEUE_UNAVAILABLE" }));
   worker.on("completed", (job) =>
     log.info({
@@ -71,10 +84,10 @@ if (import.meta.main)
     }
     const controller = new AbortController();
     const worker = startWorker(config, { signal: controller.signal });
-    log.info("Download worker started");
+    log.info("Review worker started");
     return {
       async close() {
-        // Leave time for archive cleanup before the process shutdown deadline.
+        // Give active reviews time to finish, then cancel remaining I/O.
         const timer = setTimeout(() => controller.abort(), 3000);
         try {
           // BullMQ can still be waiting for Redis during an offline shutdown.

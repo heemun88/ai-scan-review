@@ -54,10 +54,10 @@ it.each([true, false])(
     try {
       await vi.waitFor(
         async () => {
-          expect(worker.output()).toContain("Download worker started");
+          expect(worker.output()).toContain("Review worker started");
           expect((await fetch(`${base}/health`)).status).toBe(online ? 200 : 503);
         },
-        { timeout: 8000, interval: 100 },
+        { timeout: 20000, interval: 100 },
       );
       const response = await fetch(`${base}/api/scans?secret-marker`, {
         method: "POST",
@@ -71,8 +71,11 @@ it.each([true, false])(
           async () => {
             const snapshot = await fetch(`${base}/api/scans/${id}`);
             expect(await snapshot.json()).toMatchObject({
-              status: "DOWNLOADED",
-              mode: "download",
+              status: "COMPLETED",
+              result: {
+                metadata: { origin: expect.stringMatching(/^Mock scan/) },
+                analysis: { mode: "DETERMINISTIC", reason: "missing-key" },
+              },
               commitSha: "a".repeat(40),
             });
           },
@@ -85,12 +88,12 @@ it.each([true, false])(
       expect(api.output() + worker.output()).not.toContain("secret-marker");
     }
   },
-  20000,
+  40000,
 );
 
 it("drains an active attempt and leaves queued jobs unclaimed", async () => {
   const settings = config({ WORKER_CONCURRENCY: "1", LOG_LEVEL: "silent" });
-  const queue = new RedisScanQueue(settings, "download");
+  const queue = new RedisScanQueue(settings);
   const gate = Promise.withResolvers<void>();
   const entered = Promise.withResolvers<void>();
   const worker = startWorker(settings, {

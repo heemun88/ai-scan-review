@@ -1,7 +1,3 @@
-import { mkdtemp, readdir, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { gzipSync } from "node:zlib";
 import { expect, it, vi } from "vitest";
 import { buildApp } from "../../src/infrastructure/http/app.js";
 import { RedisScanEvents } from "../../src/infrastructure/queue/events.js";
@@ -11,22 +7,23 @@ import { useRedis, waitForStatus } from "./redis.js";
 
 const config = useRedis();
 const sha = "a".repeat(40);
-const target = `https://codeload.github.com/test/project/legacy.tar.gz/${sha}`;
+const endpoint = "https://api.github.com/repos/test/project/commits?per_page=1";
 
-it("queues a public archive, retries the pinned SHA and ends SSE after cleanup", async () => {
-  const directory = await mkdtemp(join(tmpdir(), "worker-test-"));
+it("honors GitHub retry hints and publishes a mock review over HTTP and SSE without fetching source", async () => {
   const settings = config({ LOG_LEVEL: "silent" });
-  const queue = new RedisScanQueue(settings, "download");
+  const queue = new RedisScanQueue(settings);
   const events = new RedisScanEvents(settings.redisUrl);
   const app = await buildApp({ queue, events, reconcileMs: 100 });
-  const archive = gzipSync("private-marker");
+  let worker: ReturnType<typeof startWorker> | undefined;
+  let limitedAt = 0;
   const request = vi
     .fn<typeof fetch>()
-    .mockResolvedValueOnce(Response.json([{ sha }]))
-    .mockResolvedValueOnce(new Response(null, { status: 503 }))
-    .mockResolvedValueOnce(Response.redirect(target))
-    .mockResolvedValueOnce(new Response(archive));
-  let worker: ReturnType<typeof startWorker> | undefined;
+    .mockImplementationOnce(async () => {
+      await worker?.pause(true);
+      limitedAt = Date.now();
+      return new Response(null, { status: 403, headers: { "retry-after": "1" } });
+    })
+    .mockResolvedValueOnce(Response.json([{ sha }]));
   try {
     const response = await app.inject({
       method: "POST",
@@ -37,48 +34,44 @@ it("queues a public archive, retries the pinned SHA and ends SSE after cleanup",
     const { id } = response.json();
     const path = `/api/scans/${id}`;
     expect(response.headers.location).toBe(path);
-    expect((await app.inject(path)).json()).toMatchObject({ mode: "download", status: "QUEUED" });
-    expect((await queue.queue.getJob(id))?.name).toBe("download");
-    worker = startWorker(settings, { request, directory });
-    const snapshot = await waitForStatus(queue, id, "DOWNLOADED");
+    expect((await app.inject(path)).json()).toMatchObject({ status: "QUEUED" });
+    expect((await queue.queue.getJob(id))?.name).toBe("review");
+    worker = startWorker(settings, { request });
+    const retry = await waitForStatus(queue, id, "RETRYING");
+    expect(Date.parse(retry.nextRetryAt) - limitedAt).toBeGreaterThanOrEqual(1000);
+    await worker.resume();
+    const snapshot = await waitForStatus(queue, id, "COMPLETED");
     expect(snapshot).toMatchObject({
-      status: "DOWNLOADED",
-      mode: "download",
       repository: "test/project",
       commitSha: sha,
-      archiveBytes: archive.length,
-      completedStages: 1,
+      completedStages: 4,
       attempt: 2,
-      sources: { semgrep: "PENDING", trivy: "PENDING" },
+      sources: { semgrep: "COMPLETED", trivy: "COMPLETED" },
+      result: {
+        highestSeverity: "Critical",
+        analysis: { mode: "DETERMINISTIC", reason: "disabled" },
+        metadata: { origin: expect.stringMatching(/^Mock scan/) },
+      },
     });
-    expect(snapshot).not.toHaveProperty("result");
+    expect(snapshot.result.findings).toHaveLength(6);
+    expect(snapshot.result.actions).toHaveLength(5);
     expect((await app.inject(path)).json()).toEqual(snapshot);
     expect(JSON.parse((await app.inject(`${path}/events`)).body.slice(5))).toEqual(snapshot);
-    expect(request.mock.calls.map(([url]) => url)).toEqual([
-      "https://api.github.com/repos/test/project/commits?per_page=1",
-      `https://api.github.com/repos/test/project/tarball/${sha}`,
-      `https://api.github.com/repos/test/project/tarball/${sha}`,
-      target,
-    ]);
+    expect(request.mock.calls.map(([url]) => url)).toEqual([endpoint, endpoint]);
     const job = await queue.queue.getJob(id);
     expect(job?.stacktrace).toEqual([]);
-    expect(job?.returnvalue).toEqual({ archiveBytes: archive.length });
+    expect(job?.returnvalue).toEqual(snapshot.result);
     expect(job?.data).toEqual({ repository: "test/project", commitSha: sha });
-    expect(await readdir(directory)).toEqual([]);
   } finally {
     await worker?.close();
     await app.close();
-    await Promise.all([
-      events.close(),
-      queue.close(),
-      rm(directory, { recursive: true, force: true }),
-    ]);
+    await Promise.all([events.close(), queue.close()]);
   }
 }, 15000);
 
 it("does not retry inaccessible repositories or disclose upstream messages", async () => {
   const settings = config({ LOG_LEVEL: "silent" });
-  const queue = new RedisScanQueue(settings, "download");
+  const queue = new RedisScanQueue(settings);
   const request = vi
     .fn<typeof fetch>()
     .mockResolvedValueOnce(new Response("secret", { status: 404 }));
@@ -90,6 +83,42 @@ it("does not retry inaccessible repositories or disclose upstream messages", asy
     expect(request).toHaveBeenCalledOnce();
     expect(JSON.stringify(snapshot)).not.toContain("secret");
   } finally {
+    await worker.close();
+    await queue.close();
+  }
+}, 15000);
+
+it("cancels a stalled metadata response on shutdown as a transient failure", async () => {
+  const settings = config({ LOG_LEVEL: "silent", SCAN_MAX_RETRIES: "0" });
+  const queue = new RedisScanQueue(settings);
+  const controller = new AbortController();
+  const reading = Promise.withResolvers<void>();
+  const cancel = vi.fn();
+  const worker = startWorker(settings, {
+    signal: controller.signal,
+    async request() {
+      return new Response(
+        new ReadableStream(
+          {
+            pull() {
+              reading.resolve();
+            },
+            cancel,
+          },
+          { highWaterMark: 0 },
+        ),
+      );
+    },
+  });
+  try {
+    const { id } = await queue.submit("owner/stalled");
+    await reading.promise;
+    controller.abort();
+    const snapshot = await waitForStatus(queue, id, "FAILED");
+    expect(snapshot.error.code).toBe("RETRIES_EXHAUSTED");
+    expect(cancel).toHaveBeenCalledOnce();
+  } finally {
+    controller.abort();
     await worker.close();
     await queue.close();
   }

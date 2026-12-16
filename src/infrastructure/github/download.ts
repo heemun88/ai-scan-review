@@ -99,25 +99,10 @@ async function archiveUrl(response: Response) {
   return url.href;
 }
 
-export async function downloadRepository(
-  url: string,
-  {
-    request = fetch,
-    directory = tmpdir(),
-    maxBytes,
-    timeoutMs,
-    signal: external,
-    commitSha,
-    pin,
-  }: DownloadOptions,
-) {
+function githubClient(url: string, signal: AbortSignal, request: typeof fetch) {
   const repository = canonicalRepository(url);
   if (!repository) throw new DownloadError("Invalid GitHub repository URL");
-  const timeout = AbortSignal.timeout(timeoutMs);
-  const signal = external ? AbortSignal.any([external, timeout]) : timeout;
   const api = `https://api.github.com/repos/${repository}`;
-  if (commitSha !== undefined && !/^[0-9a-f]{40}$/.test(commitSha))
-    throw new DownloadError("Invalid GitHub commit");
   const get = async (endpoint: string) => {
     signal.throwIfAborted();
     try {
@@ -131,9 +116,45 @@ export async function downloadRepository(
       throw new DownloadError("GitHub download unavailable", "transient");
     }
   };
+  return {
+    api,
+    get,
+    async resolve() {
+      try {
+        return await commit(await get(`${api}/commits?per_page=1`), signal);
+      } catch (error) {
+        if (error instanceof DownloadError) throw error;
+        if (error instanceof SyntaxError) throw new DownloadError("Invalid GitHub commit");
+        throw new DownloadError("GitHub metadata interrupted", "transient");
+      }
+    },
+  };
+}
+
+export function resolveCommit(url: string, signal: AbortSignal, request = fetch) {
+  return githubClient(url, signal, request).resolve();
+}
+
+export async function downloadRepository(
+  url: string,
+  {
+    request = fetch,
+    directory = tmpdir(),
+    maxBytes,
+    timeoutMs,
+    signal: external,
+    commitSha,
+    pin,
+  }: DownloadOptions,
+) {
+  const timeout = AbortSignal.timeout(timeoutMs);
+  const signal = external ? AbortSignal.any([external, timeout]) : timeout;
+  const { api, get, resolve } = githubClient(url, signal, request);
+  if (commitSha !== undefined && !/^[0-9a-f]{40}$/.test(commitSha))
+    throw new DownloadError("Invalid GitHub commit");
   let folder: string | undefined;
   try {
-    const sha = commitSha ?? (await commit(await get(`${api}/commits?per_page=1`), signal));
+    const sha = commitSha ?? (await resolve());
     if (!commitSha) await pin?.(sha);
     const target = await archiveUrl(await get(`${api}/tarball/${sha}`));
     folder = await mkdtemp(join(directory, "github-download-"));

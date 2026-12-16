@@ -81,7 +81,7 @@ expect(review.actions.flatMap(action => action.findingIds).sort())
 
 ## Gate A. Required integration dependency
 
-**Selected model · Embedded.** Scanning belongs to application-managed infrastructure. The local MVP uses one shared worker container under [ADR 003](../../decisions/003-separate-api-and-worker.md). Jobs have no separate security boundary. Keep tool versions, cleanup after crashes and licensing as subsequent decisions. The execution dependency remains open.
+**Selected model · Embedded.** Scanning belongs to application-managed infrastructure. The local MVP uses one shared worker container under [ADR 003](../../decisions/003-separate-api-and-worker.md). Jobs have no separate security boundary. Cleanup after crashes and licensing remain open. The execution dependency remains open.
 
 - [ ] Record the availability of the real fresh-scan capability separately from parser compatibility. Until available, report `SCAN_UNAVAILABLE` as HTTP 503 on production submission before enqueueing. Keep existing status reads accessible. Tests may inject an isolated data double.
 - [ ] Keep §1 lifetime checks open for real source and raw report cleanup after success, timeout, failure and worker loss. Unit tests for synthetic data cannot close this gate. Tasks below can proceed independently using test-only dependencies.
@@ -141,6 +141,7 @@ expect(review.actions.flatMap(action => action.findingIds).sort())
 - [ ] Create `tests/integration/processes.test.ts` for startup without credentials, readiness, unavailable integration, graceful shutdown and redacted logs.
 - [ ] Run `npm test -- tests/integration/processes.test.ts`. Expect missing entry points.
 - [ ] Create `src/api.ts`, `src/worker.ts` and `src/shared/logging.ts`. Wire role-specific dependencies. Keep secrets worker-only. Stop new work on shutdown, drain within a deadline and close events, HTTP and Redis handles.
+- [ ] Document exact Semgrep and Trivy version pins and the manual upgrade procedure in the README. For each change, rerun `npm test -- tests/unit/reports.test.ts` against compatible fixtures and verify both versions survive in the API and review details. At Gate B compare reported versions to actual versions for the accepted run.
 - [ ] Create `Dockerfile`, `.dockerignore` and `docker-compose.yml`. Use a shared build and two non-root targets, localhost API binding, private Redis, AOF every second, persistent volume, no eviction and health checks. Exclude secrets, tests and fixture assets from runtime images.
 - [ ] Set worker CPU, memory and temporary storage defaults in Compose per §8. Document the three optional overrides separately from application settings in `.env.example`. With a disposable configuration, verify defaults, project file overrides and shell precedence for each limit. Inspect only the relevant resource fields. Verify effective container limits under concurrent load and record any unsupported storage limits. Check application settings remain unchanged.
 - [ ] Run `npm run build && npm test -- tests/integration/processes.test.ts && docker compose config --quiet && docker compose up --build --wait`. Check `curl --fail http://localhost:3000/health` and `curl --fail http://localhost:3000/docs/json`. Expect 200 when API and Redis are ready. Verify Gate A independently. Run `docker compose down` without removing volumes.

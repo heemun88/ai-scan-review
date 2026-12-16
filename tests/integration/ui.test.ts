@@ -102,6 +102,16 @@ it("discloses AI before submission, reports unavailable service and opens the ac
   expect(streams[0]?.url).toBe(`/api${path}/events`);
 });
 
+it("omits the retry limit when stall recovery starts an extra attempt", async () => {
+  request.mockResolvedValueOnce(Response.json({ ...active, maxAttempts: 1 }));
+  await load();
+  expect(get("#content").textContent).toContain("Attempt 1 of 1 ·");
+  streams[0]?.onmessage?.({
+    data: JSON.stringify({ ...active, attempt: 2, maxAttempts: 1 }),
+  });
+  expect(get("#content").textContent).toContain("Attempt 2 ·");
+});
+
 it("restores progress, counts down retries and closes on failure", async () => {
   request.mockResolvedValueOnce(Response.json(active));
   await load();

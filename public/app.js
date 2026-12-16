@@ -54,7 +54,8 @@ function progress(scan) {
   }
   tick();
   clock = setInterval(tick, 1000);
-  const caption = element("p", `Attempt ${scan.attempt} of ${scan.maxAttempts} · `);
+  const limit = scan.attempt > scan.maxAttempts ? "" : ` of ${scan.maxAttempts}`;
+  const caption = element("p", `Attempt ${scan.attempt}${limit} · `);
   caption.append(timer);
   const steps = element("ol");
   for (const [index, stage] of stages.entries()) {

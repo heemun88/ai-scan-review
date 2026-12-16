@@ -84,7 +84,7 @@ app.addHook("onSend", async (_request, reply, payload) => {
   ) {
     return payload.replace(
       "<body>",
-      `<body><div style="background:#fff1c8;color:#593700;text-align:center;padding:6px;overflow-wrap:anywhere">Synthetic preview only · https://github.com/${repository}</div>`,
+      `<body data-preview><div style="background:#fff1c8;color:#593700;text-align:center;padding:6px;overflow-wrap:anywhere">Synthetic preview only · https://github.com/${repository}</div>`,
     );
   }
   return payload;

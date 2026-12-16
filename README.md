@@ -2,13 +2,35 @@
 
 A developer needs to know what to address first and which findings support the recommendation. This project groups compatible fixes, orders actions by severity and coverage, and keeps the evidence one click away. The intended input is the URL of a public GitHub repository you own.
 
-**Fresh scans are unavailable.** The application has no repository retrieval or scanner execution integration. Compose starts the UI, API, Redis and an idle worker that checks Redis. Valid submissions return `503 SCAN_UNAVAILABLE` before enqueueing. Only the developer preview and tests produce example reviews. See the [acceptance record](docs/acceptance.md).
+**Start Scan currently downloads the repository only.** The API enqueues a BullMQ job. The worker pins the default branch commit, downloads its archive from public GitHub without credentials, verifies gzip integrity and removes the temporary archive. You get the commit SHA and compressed size. The worker never extracts files, runs scanners or calls OpenAI. Only the developer preview and tests produce example reviews. See the [acceptance record](docs/acceptance.md).
 
-**Local, single-user evaluation only.** Keep the service on loopback. Anyone with network access and a scan link can read a retained review. There is no authentication or tenant isolation. Concurrent jobs would share the worker, its storage and its access to secrets. See [ADR 003](docs/decisions/003-separate-api-and-worker.md).
+**Local, single-user evaluation only.** Keep the service on loopback. Anyone with network access and a scan link can read retained results. There is no authentication or tenant isolation. Concurrent jobs would share the worker, its storage and its access to secrets. See [ADR 003](docs/decisions/003-separate-api-and-worker.md).
 
 Commercial, hosted and distribution rights remain unverified. Semgrep's maintained rules have restrictions on competing products and SaaS use. No ruleset has been selected or cleared. See [third-party notices](THIRD_PARTY_NOTICES.md).
 
 ## Quick start
+
+### Start the local stack
+
+Use Docker with Compose v2 and Linux containers. No environment file or provider credentials are required. The worker needs access to api.github.com and codeload.github.com.
+
+```sh
+./compose.sh up --build --wait
+curl -i http://127.0.0.1:3000/health
+curl -i http://127.0.0.1:3000/docs/json
+```
+
+Open [the UI](http://127.0.0.1:3000/), enter the URL of a public GitHub repository you own and select **Start Scan**. Follow the download at `/scans/:id`. Reload that link to see the retained receipt or failure. Overlapping submissions for the same repository reuse the active job. After it finishes, submitting again starts a new job.
+
+Alternatively, replace `owner/repo` below with your repository or use [Swagger UI](http://127.0.0.1:3000/docs).
+
+```sh
+curl -i http://127.0.0.1:3000/api/scans \
+  -H 'Content-Type: application/json' \
+  -d '{"repositoryUrl":"https://github.com/owner/repo"}'
+```
+
+Expect 200 on both GETs and 202 on a valid POST. Acceptance confirms submission. Check the returned Location for the download outcome. Health checks establish Redis connectivity. Use `make logs` to follow logs and `make down` to stop without deleting the Redis volume. `make up` starts the stack in the background.
 
 ### Walk through a synthetic review
 
@@ -36,40 +58,25 @@ This standalone command prints JSON with the default branch commit `sha` and the
 
 The command uses exported shell variables first, then values from an optional `.env` in the project root, then defaults. `MAX_REPOSITORY_SIZE_MB` (default 100 MiB) limits both downloaded and expanded bytes. `SCAN_TIMEOUT_SECONDS` (default 300) covers the whole operation. Failed downloads remove partial files. When finished, delete the printed file and its containing `github-download-*` directory.
 
-### Start the local stack
-
-Use Docker with Compose v2 and Linux containers. No environment file or provider credentials are required.
-
-```sh
-./compose.sh up --build --wait
-curl -i http://127.0.0.1:3000/health
-curl -i http://127.0.0.1:3000/docs/json
-curl -i http://127.0.0.1:3000/api/scans \
-  -H 'Content-Type: application/json' \
-  -d '{"repositoryUrl":"https://github.com/example/scan-review"}'
-```
-
-Open [the UI](http://127.0.0.1:3000/) or [Swagger UI](http://127.0.0.1:3000/docs). Expect 200 on both GETs and 503 on the POST. Health checks establish Redis connectivity. Use `make logs` to follow logs and `make down` to stop without deleting the Redis volume. `make up` starts the stack in the background.
-
 ## HTTP and live updates
 
 | Route | Contract |
 |---|---|
 | `GET /health` | Readiness, 503 if Redis is unavailable |
 | `GET /docs`, `GET /docs/json` | Interactive documentation and OpenAPI |
-| `POST /api/scans` | JSON above, 10 requests/minute per IP. With an input adapter, 202 includes id, status, deduplicated and a Location header pointing to the API resource |
-| `GET /api/scans/:id` | Current snapshot, including 200 for a failed job. Only COMPLETED includes a review |
+| `POST /api/scans` | JSON above, 10 requests/minute per IP. 202 includes id, status, deduplicated and a Location header pointing to the API resource |
+| `GET /api/scans/:id` | Current snapshot, including 200 for a failed job. DOWNLOADED includes commitSha and archiveBytes. Only COMPLETED includes a review |
 | `GET /api/scans/:id/events` | Server-sent events with full JSON snapshots |
 | `GET /scans/:id` | Browser view for the same ID |
 
-For example, set `BASE` to the preview origin and `ID` to the UUID at the end of the browser's scan URL. Run during progress or after completion.
+For example, set `BASE` to `http://127.0.0.1:3000` or the preview origin and `ID` to the UUID at the end of the browser's scan URL. Run during progress or after completion.
 
 ```sh
 curl -i "$BASE/api/scans/$ID"
 curl -N -H 'Accept: text/event-stream' "$BASE/api/scans/$ID/events"
 ```
 
-Each `data:` frame replaces the previous snapshot. On reconnect read the latest state. Close EventSource on COMPLETED or FAILED to prevent automatic reconnect. On disconnect the UI checks REST. A 404 means unknown or expired. Other problem responses include 400 for invalid input, 429 for throttling and 503 for unavailable dependencies.
+Each `data:` frame replaces the previous snapshot. On reconnect read the latest state. Close EventSource on DOWNLOADED, COMPLETED or FAILED to prevent automatic reconnect. On disconnect the UI checks REST. A 404 means unknown or expired. Other problem responses include 400 for invalid input, 429 for throttling and 503 for unavailable dependencies.
 
 ## Configuration
 
@@ -82,15 +89,17 @@ For local overrides copy [.env.example](.env.example) to an ignored `.env` and r
 | Both | `SCAN_MAX_RETRIES=2`, `SCAN_BACKOFF_DELAY_MS=2000` |
 | Both | `SCAN_RETENTION_SECONDS=86400`, `SCAN_MAX_COMPLETED_JOBS=1000`, `SCAN_MAX_FAILED_JOBS=200` |
 | Worker | `WORKER_CONCURRENCY=2`, `SCAN_TIMEOUT_SECONDS=300` per attempt |
-| Worker | `MAX_REPOSITORY_SIZE_MB=100` for available size metadata, `MAX_REPORT_BYTES=2097152` per input and for the final serialized result |
+| Worker | `MAX_REPOSITORY_SIZE_MB=100` for both compressed and expanded bytes, `MAX_REPORT_BYTES=2097152` per input and for the final serialized result |
 | Worker | `AI_ENABLED=true`, `AI_PROVIDER=openai`, `OPENAI_API_KEY=` (optional), `AI_MODEL=gpt-4.1-mini`, `AI_TIMEOUT_MS=30000` |
 | Compose only | `WORKER_CPUS=2`, `WORKER_MEMORY_LIMIT=1g`, `WORKER_TEMP_STORAGE_LIMIT=256m` |
 
 The three Compose limits cover the entire worker. Linux tmpfs at `/tmp` uses memory as it fills and disappears on container stop. Verify limits on the target Docker host. For these three settings `./compose.sh` unsets empty exported values, so a nonempty shell override wins, then a nonempty project file value, then the default. Plain `docker compose up --build` also works with defaults, but an exported empty setting masks the corresponding file value.
 
-BullMQ retains terminal jobs and their results in Redis. Cleanup by age and count is lazy, triggered by later finalizations. A busy queue may evict reviews early and an idle one may retain them longer than a day. Redis uses a volume, no eviction and AOF with fsync every second. A crash can lose recent writes. This is temporary access without durable history.
+BullMQ retains terminal jobs and their results in Redis. Cleanup by age and count is lazy, triggered by later finalizations. A busy queue may evict results early and an idle one may retain them longer than a day. Redis uses a volume, no eviction and AOF with fsync every second. A crash can lose recent writes. This is temporary access without durable history.
 
 ## AI and evidence
+
+The following applies only to the review processor exercised with injected reports. Download jobs ignore AI settings.
 
 The processor validates both reports against the scan, attempt and pinned commit before producing a deterministic review. Exact duplicates collapse. Conflicting fixes stay visible for manual review. AI can add prose only. With a worker key and AI enabled, one OpenAI request per attempt may send severity counts and up to ten actions with five finding references each. Fields include opaque IDs, severity, source, conflict and manual-review flags. Repository URLs, source code, raw reports, credentials and evidence text are excluded from the model input.
 

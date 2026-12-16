@@ -19,6 +19,21 @@ const active = {
   createdAt,
   sources: { semgrep: "RUNNING", trivy: "RUNNING" },
 };
+const download = {
+  ...active,
+  mode: "download",
+  stage: "Preparing",
+  completedStages: 0,
+  sources: { semgrep: "PENDING", trivy: "PENDING" },
+};
+const receipt = {
+  ...download,
+  status: "DOWNLOADED",
+  commitSha: "a".repeat(40),
+  archiveBytes: 12345,
+  finishedAt: createdAt,
+  completedStages: 1,
+};
 const empty = {
   ...active,
   status: "COMPLETED",
@@ -44,9 +59,10 @@ class Stream {
   onmessage?: (event: { data: string }) => void;
   onerror?: () => void;
 }
-async function load(url = path) {
+async function load(url = path, preview = false) {
   vi.useFakeTimers();
   dom = new JSDOM(readFileSync("public/index.html", "utf8"), { url: `http://localhost${url}` });
+  if (preview) dom.window.document.body.setAttribute("data-preview", "");
   for (const key of ["document", "location", "history", "window"])
     vi.stubGlobal(key, Reflect.get(dom.window, key));
   vi.stubGlobal("EventSource", Stream);
@@ -80,18 +96,20 @@ it("serves the same shell on refresh and publishes the local assets", async () =
   }
 });
 
-it("discloses AI before submission, reports unavailable service and opens the accepted scan", async () => {
+it("explains download only before submission and opens the accepted job after a service error", async () => {
   request
-    .mockResolvedValueOnce(Response.json({ detail: "Scanning unavailable" }, { status: 503 }))
+    .mockResolvedValueOnce(Response.json({ detail: "Queue unavailable" }, { status: 503 }))
     .mockResolvedValueOnce(Response.json({ id }, { status: 202 }))
-    .mockResolvedValueOnce(Response.json(active));
+    .mockResolvedValueOnce(Response.json({ ...download, status: "QUEUED", attempt: 0 }));
   await load("/");
-  expect(document.body.textContent).toContain("OpenAI");
+  expect(get("#home").textContent).toContain("Download only");
+  expect(get("#home").textContent).toContain("No security scan");
+  expect(get("#home").textContent).toContain("OpenAI");
   const repositoryUrl = "https://github.com/example/repo";
   (get("input") as HTMLInputElement).value = repositoryUrl;
   get("form button").click();
   await vi.advanceTimersByTimeAsync(0);
-  expect(get("[role=alert]").textContent).toContain("Scanning unavailable");
+  expect(get("[role=alert]").textContent).toContain("Queue unavailable");
   get("form button").click();
   await vi.advanceTimersByTimeAsync(0);
   expect(request).toHaveBeenCalledWith(
@@ -99,7 +117,65 @@ it("discloses AI before submission, reports unavailable service and opens the ac
     expect.objectContaining({ method: "POST", body: JSON.stringify({ repositoryUrl }) }),
   );
   expect(location.pathname).toBe(path);
+  expect(get("#content").textContent).toContain("Download queued");
+  expect(get("#content").textContent).not.toMatch(/Attempt 0|Semgrep|Trivy|stages/);
   expect(streams[0]?.url).toBe(`/api${path}/events`);
+});
+
+it("keeps the synthetic review preview distinct from the download form", async () => {
+  await load("/", true);
+  expect(get("#home").textContent).toContain("Synthetic preview");
+  expect(get("#home").textContent).toContain("Semgrep and Trivy");
+  expect(get("#home").textContent).not.toContain("Download only");
+});
+
+it("tracks download retries and closes the stream with a receipt", async () => {
+  request.mockResolvedValueOnce(Response.json(download));
+  await load();
+  const stream = streams[0] as Stream;
+  expect(get("#status").textContent).toContain("Downloading");
+  expect(get("#content").textContent).not.toMatch(/Semgrep|Trivy|stages/);
+  stream.onmessage?.({
+    data: JSON.stringify({
+      ...download,
+      status: "RETRYING",
+      nextRetryAt: new Date(Date.now() + 3000),
+    }),
+  });
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(get("#content").textContent).toContain("Retry in 2s");
+  expect(get("#status").textContent).toContain("retry download");
+  stream.onmessage?.({ data: JSON.stringify(receipt) });
+  expect(stream.close).toHaveBeenCalledOnce();
+  expect(get("#status").textContent).toContain("Download complete");
+  expect(get("#content h2").textContent).toBe("Download complete");
+  expect(get("#content").textContent).toContain("temporary archive");
+  expect(get("#content").textContent).toContain("No scan report");
+  expect(get("#content").textContent).not.toContain("Retry");
+});
+
+it("restores the commit and compressed size without reconnecting", async () => {
+  request.mockResolvedValueOnce(Response.json(receipt));
+  await load();
+  expect([...document.querySelectorAll("#content dd")].map((node) => node.textContent)).toEqual([
+    receipt.commitSha,
+    "12,345 bytes",
+  ]);
+  expect(streams).toHaveLength(0);
+});
+
+it("explains download failure without presenting a review", async () => {
+  request.mockResolvedValueOnce(
+    Response.json({
+      ...download,
+      status: "FAILED",
+      error: { message: "Check public access." },
+    }),
+  );
+  await load();
+  expect(get("#status").textContent).toContain("Download failed. Check public access.");
+  expect(get("#content").textContent).toContain("Check public access.");
+  expect(streams).toHaveLength(0);
 });
 
 it("omits the retry limit when stall recovery starts an extra attempt", async () => {

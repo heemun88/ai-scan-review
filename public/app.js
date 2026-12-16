@@ -7,6 +7,16 @@ const content = byId("content");
 const stages = ["Preparing", "Scanning", "Analyzing findings", "Generating review"];
 let clock;
 
+if (document.body.hasAttribute("data-preview")) {
+  document.querySelector(".intro .eyebrow").textContent = "Synthetic preview";
+  document.querySelector(".intro h1").textContent = "Explore a sample review";
+  document.querySelector(".intro p").textContent =
+    "Explore sample Semgrep and Trivy findings and the actions linked to them.";
+  byId("hint").textContent = "Use the example URL in the banner above.";
+  document.querySelector("aside div").textContent =
+    "This preview uses synthetic reports. It makes no requests to GitHub or OpenAI.";
+}
+
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
   if (submit.disabled) return;
@@ -35,15 +45,7 @@ form.addEventListener("submit", async (event) => {
 function announce(message) {
   if (byId("status").textContent !== message) byId("status").textContent = message;
 }
-function progress(scan) {
-  const panel = element("section", "", "card");
-  const title =
-    scan.status === "QUEUED"
-      ? "Queued"
-      : scan.status === "RETRYING"
-        ? "Waiting to retry"
-        : scan.stage;
-  announce(`${title}. ${scan.completedStages} of 4 stages complete.`);
+function attemptCaption(scan) {
   const timer = element("span");
   function tick() {
     const elapsed = Math.max(0, Math.floor((Date.now() - Date.parse(scan.createdAt)) / 1000));
@@ -55,8 +57,34 @@ function progress(scan) {
   tick();
   clock = setInterval(tick, 1000);
   const limit = scan.attempt > scan.maxAttempts ? "" : ` of ${scan.maxAttempts}`;
-  const caption = element("p", `Attempt ${scan.attempt}${limit} · `);
+  const caption = element("p", scan.attempt ? `Attempt ${scan.attempt}${limit} · ` : "");
   caption.append(timer);
+  return caption;
+}
+function progress(scan) {
+  const panel = element("section", "", "card");
+  if (scan.mode === "download") {
+    const title = {
+      QUEUED: "Download queued",
+      RUNNING: "Downloading repository",
+      RETRYING: "Waiting to retry download",
+    }[scan.status];
+    announce(title);
+    panel.append(
+      element("div", "Download only", "eyebrow"),
+      element("h2", title),
+      attemptCaption(scan),
+    );
+    content.append(panel, element("p", "You can return to this link to check the download."));
+    return;
+  }
+  const title =
+    scan.status === "QUEUED"
+      ? "Queued"
+      : scan.status === "RETRYING"
+        ? "Waiting to retry"
+        : scan.stage;
+  announce(`${title}. ${scan.completedStages} of 4 stages complete.`);
   const steps = element("ol");
   for (const [index, stage] of stages.entries()) {
     const done = index < scan.completedStages;
@@ -74,7 +102,7 @@ function progress(scan) {
   panel.append(
     element("div", `${scan.completedStages} of 4 stages complete`, "eyebrow"),
     element("h2", title),
-    caption,
+    attemptCaption(scan),
     steps,
     sources,
   );
@@ -83,18 +111,43 @@ function progress(scan) {
     element("p", "You can close this tab and return to this link while the scan runs."),
   );
 }
+function downloadReceipt(scan) {
+  const panel = element("section", "", "card");
+  const metadata = element("dl");
+  metadata.append(
+    element("dt", "Commit SHA"),
+    element("dd", scan.commitSha),
+    element("dt", "Archive size"),
+    element("dd", `${scan.archiveBytes.toLocaleString("en-US")} bytes`),
+  );
+  panel.append(
+    element("div", "Download only", "eyebrow"),
+    element("h2", "Download complete"),
+    metadata,
+    element(
+      "p",
+      "The worker verified and deleted the temporary archive. No scan report was generated.",
+      "mode",
+    ),
+  );
+  content.append(panel);
+  announce("Download complete. No scan report was generated.");
+}
 function render(scan) {
   clearInterval(clock);
   byId("connection").textContent = "";
   byId("repo").textContent = scan.repository;
   document.title = `${scan.repository} · Scan Review`;
   content.replaceChildren();
-  if (scan.status === "COMPLETED") {
+  if (scan.status === "DOWNLOADED") {
+    downloadReceipt(scan);
+  } else if (scan.status === "COMPLETED") {
     renderReview(content, scan);
     announce("Review complete");
   } else if (scan.status === "FAILED") {
-    content.append(element("h2", "Scan failed"), element("p", scan.error.message));
-    announce(`Scan failed. ${scan.error.message}`);
+    const title = scan.mode === "download" ? "Download failed" : "Scan failed";
+    content.append(element("h2", title), element("p", scan.error.message));
+    announce(`${title}. ${scan.error.message}`);
   } else {
     progress(scan);
     return true;

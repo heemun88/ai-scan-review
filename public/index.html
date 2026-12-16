@@ -26,9 +26,9 @@
     <section id="home">
       <div class="intro">
         <div>
-          <div class="eyebrow">Repository review</div>
-          <h1>Scan a repository</h1>
-          <p>Review Semgrep and Trivy findings together, with prioritized actions linked to the evidence.</p>
+          <div class="eyebrow">Download only</div>
+          <h1>Download a repository</h1>
+          <p>Start Scan queues a temporary download of the default branch. You’ll see the commit and archive size.</p>
         </div>
         <svg class="art" viewBox="0 0 280 210" aria-hidden="true">
           <defs>
@@ -61,11 +61,11 @@
           <button type="submit">Start Scan<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 10h14m-6-6 6 6-6 6"/></svg></button>
         </div>
         <p id="error" role="alert"></p>
-        <p id="hint">Only submit public repositories you have permission to review. Scans use the default branch.</p>
+        <p id="hint">Only submit public repositories you have permission to review. The worker deletes the archive after verification.</p>
       </form>
       <aside>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 8 3v6q0 7-8 11-8-4-8-11V5zM9 12l2 2 4-5"/></svg>
-        <div>If AI assistance is enabled, sanitized finding data may be sent to OpenAI. Source code stays local.</div>
+        <div>No security scan runs and no report is generated. Nothing is sent to OpenAI.</div>
       </aside>
     </section>
     <section id="scan" hidden>

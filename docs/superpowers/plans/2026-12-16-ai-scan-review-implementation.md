@@ -12,6 +12,8 @@
 
 [Design specification](../specs/2026-12-16-ai-scan-review-design.md) · 16 December 2026 · [Acceptance evidence](../../acceptance.md) · Gates A and B open
 
+> **Later change.** The download-only flow supersedes the idle worker and pre-enqueue 503 behavior recorded below. See the [current contract](../../../README.md#http-and-live-updates). Both fresh-scan gates remain open.
+
 Checked steps record delivered outcomes, including equivalent commit subjects and checks covered by the full suite. Early failing-test runs without retained evidence remain unchecked. Task 12 has an idle worker and no real-input shutdown or tool versions. Task 14 has a dependency inventory with distribution review outstanding. Gate B requires real evidence.
 
 ## Delivery boundary and order

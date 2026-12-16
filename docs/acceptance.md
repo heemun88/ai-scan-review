@@ -2,9 +2,13 @@
 
 **16 December 2026 · Product acceptance blocked**
 
-The [design](superpowers/specs/2026-12-16-ai-scan-review-design.md) requires fresh evidence from a URL alone. The local stack returns HTTP 503 with `SCAN_UNAVAILABLE` before enqueueing. The worker monitors Redis without consuming jobs. The production stack has no repository acquisition or scanner execution. The [standalone download command](../README.md#download-your-public-github-repository) only saves an archive. The [implementation plan](superpowers/plans/2026-12-16-ai-scan-review-implementation.md) keeps both gates open.
+The [design](superpowers/specs/2026-12-16-ai-scan-review-design.md) requires fresh evidence from a URL alone. The local stack now accepts a valid submission with HTTP 202 and queues a public repository download. The worker verifies gzip integrity, deletes the temporary archive and returns the pinned commit and compressed size. A `DOWNLOADED` receipt provides no scanner evidence. Scanner execution remains open. The 503 observations below describe earlier revisions. The [standalone download command](../README.md#download-your-public-github-repository) only saves an archive. The [implementation plan](superpowers/plans/2026-12-16-ai-scan-review-implementation.md) keeps both gates open.
 
 ## Observed locally
+
+On 16 December 2026, selecting **Start Scan** in a browser against the local Compose stack for `octocat/Hello-World` produced a `DOWNLOADED` receipt for commit `7fd1a60b01f91b314f59955a4e4d4e80d8edf11d` (265 compressed bytes). Reloading the page restored the receipt. No `github-download-*` directory remained in the worker’s `/tmp`. This run exercised live GitHub retrieval only. No security checks ran.
+
+### Earlier revisions
 
 | Revision | Scope | Outcome |
 |---|---|---|

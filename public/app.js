@@ -1,13 +1,12 @@
 import { element, renderReview } from "./review.js";
 
 const byId = (id) => document.getElementById(id);
-const form = document.querySelector("form");
-const submit = form.querySelector("button");
 const content = byId("content");
 const stages = ["Preparing", "Scanning", "Analyzing findings", "Generating review"];
 let clock;
 
 if (document.body.hasAttribute("data-preview")) {
+  byId("demo").remove();
   document.querySelector(".intro .eyebrow").textContent = "Synthetic preview";
   document.querySelector(".intro h1").textContent = "Explore a sample review";
   document.querySelector(".intro p").textContent =
@@ -15,32 +14,42 @@ if (document.body.hasAttribute("data-preview")) {
   byId("hint").textContent = "Use the example URL in the banner above.";
   document.querySelector("aside div").textContent =
     "This preview uses synthetic reports. It makes no requests to GitHub or OpenAI.";
+} else {
+  byId("demo").addEventListener("submit", (event) => {
+    event.preventDefault();
+    start("/api/demos", { fixture: byId("fixture").value }, byId("demo-error"));
+  });
 }
 
-form.addEventListener("submit", async (event) => {
+byId("download").addEventListener("submit", (event) => {
   event.preventDefault();
-  if (submit.disabled) return;
-  submit.disabled = true;
-  byId("error").textContent = "";
+  start("/api/scans", { repositoryUrl: byId("repository").value.trim() }, byId("error"));
+});
+
+async function start(url, payload, error) {
+  if (document.querySelector("#home button:disabled")) return;
+  const buttons = document.querySelectorAll("#home button");
+  for (const button of buttons) button.disabled = true;
+  for (const alert of document.querySelectorAll("#home [role=alert]")) alert.textContent = "";
   try {
-    const response = await fetch("/api/scans", {
+    const response = await fetch(url, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ repositoryUrl: byId("repository").value.trim() }),
+      body: JSON.stringify(payload),
     });
     const body = await response.json();
     if (!response.ok) {
-      byId("error").textContent = body.detail || "Could not start this scan.";
+      error.textContent = body.detail || "Could not start this scan.";
       return;
     }
     history.pushState(null, "", `/scans/${body.id}`);
     openScan(body.id);
   } catch {
-    byId("error").textContent = "Unable to reach the scan service. Try again later.";
+    error.textContent = "Unable to reach the scan service. Try again later.";
   } finally {
-    submit.disabled = false;
+    for (const button of buttons) button.disabled = false;
   }
-});
+}
 
 function announce(message) {
   if (byId("status").textContent !== message) byId("status").textContent = message;
@@ -139,6 +148,15 @@ function render(scan) {
   byId("repo").textContent = scan.repository;
   document.title = `${scan.repository} · Scan Review`;
   content.replaceChildren();
+  if (scan.repository.startsWith("synthetic:")) {
+    content.append(
+      element(
+        "p",
+        "Synthetic verification · Semgrep and Trivy check only toy markers in this built-in repository.",
+        "demo-note",
+      ),
+    );
+  }
   if (scan.status === "DOWNLOADED") {
     downloadReceipt(scan);
   } else if (scan.status === "COMPLETED") {

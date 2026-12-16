@@ -51,7 +51,7 @@
           <path d="M52 24v18m-9-9h18m157 125v14m-7-7h14" stroke="#6559eb" stroke-width="2.5"/>
         </svg>
       </div>
-      <form class="card">
+      <form id="download" class="card">
         <label for="repository">GitHub repository URL</label>
         <div class="entry">
           <div class="url">
@@ -67,6 +67,20 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 8 3v6q0 7-8 11-8-4-8-11V5zM9 12l2 2 4-5"/></svg>
         <div>No security scan runs and no report is generated. Nothing is sent to OpenAI.</div>
       </aside>
+      <form class="card" id="demo">
+        <div class="eyebrow">Synthetic verification</div>
+        <h2>Try a built-in repository</h2>
+        <p id="demo-hint">Run real Semgrep and Trivy checks for toy markers only. The demo uses synthetic files and never contacts GitHub.</p>
+        <div class="entry">
+          <label class="sr" for="fixture">Synthetic repository</label>
+          <select id="fixture" aria-describedby="demo-hint demo-error">
+            <option value="demo-markers">demo-markers · With markers</option>
+            <option value="demo-clean">demo-clean · No markers</option>
+          </select>
+          <button type="submit" class="secondary">Run demo</button>
+        </div>
+        <p id="demo-error" class="warning" role="alert"></p>
+      </form>
     </section>
     <section id="scan" hidden>
       <a class="back" href="/">← New Scan</a>

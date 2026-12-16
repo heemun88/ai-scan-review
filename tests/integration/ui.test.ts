@@ -127,7 +127,47 @@ it("keeps the synthetic review preview distinct from the download form", async (
   expect(get("#home").textContent).toContain("Synthetic preview");
   expect(get("#home").textContent).toContain("Semgrep and Trivy");
   expect(get("#home").textContent).not.toContain("Download only");
+  expect(document.querySelector("#demo")).toBeNull();
 });
+
+it.each(["demo-markers", "demo-clean"])(
+  "runs %s independently of GitHub and streams the review",
+  async (fixture) => {
+    const repository = `synthetic:${fixture}`;
+    request
+      .mockResolvedValueOnce(Response.json({ detail: "Demo unavailable" }, { status: 503 }))
+      .mockResolvedValueOnce(Response.json({ id }, { status: 202 }))
+      .mockResolvedValueOnce(Response.json({ ...active, repository }));
+    await load("/");
+    expect(get("#demo").textContent).toContain("toy markers only");
+    (get("#repository") as HTMLInputElement).value = "invalid";
+    (get("#fixture") as HTMLSelectElement).value = fixture;
+    get("#demo button").click();
+    expect((get("#download button") as HTMLButtonElement).disabled).toBe(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(get("#demo-error").textContent).toBe("Demo unavailable");
+    expect(get("#error").textContent).toBe("");
+    get("#demo button").click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(request).toHaveBeenNthCalledWith(
+      2,
+      "/api/demos",
+      expect.objectContaining({ method: "POST", body: JSON.stringify({ fixture }) }),
+    );
+    expect(location.pathname).toBe(path);
+    expect(get("#repo").textContent).toBe(repository);
+    expect(get("#content").textContent).toContain("Synthetic verification");
+    const stream = streams[0] as Stream;
+    expect(stream.url).toBe(`/api${path}/events`);
+    stream.onmessage?.({
+      data: JSON.stringify({ ...empty, repository, commitSha: receipt.commitSha }),
+    });
+    expect(stream.close).toHaveBeenCalledOnce();
+    expect(get("#content").textContent).toContain("toy markers");
+    expect(get(".metadata dt").textContent).toBe("Fixture fingerprint");
+    expect(get(".metadata dd").textContent).toBe(receipt.commitSha);
+  },
+);
 
 it("tracks download retries and closes the stream with a receipt", async () => {
   request.mockResolvedValueOnce(Response.json(download));

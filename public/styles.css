@@ -139,6 +139,24 @@ form.card {
     0 16px 40px #2724680b,
     0 2px 6px #27246806;
 }
+:where([data-preview]) #demo {
+  display: none;
+}
+#demo {
+  padding-block: 24px;
+  box-shadow: none;
+}
+#demo p {
+  font-size: 0.92rem;
+}
+:where(#demo) .entry,
+#demo-error:not(:empty) {
+  margin-top: 16px;
+}
+#fixture {
+  flex: 1;
+  height: 54px;
+}
 label {
   font-weight: 600;
   display: block;
@@ -265,6 +283,10 @@ h2:focus {
 
 .card h2 {
   margin: 12px 0;
+}
+.demo-note {
+  margin-bottom: 16px;
+  font-size: 0.92rem;
 }
 #content > p {
   margin-top: 14px;

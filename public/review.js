@@ -39,7 +39,7 @@ const reasons = {
   "provider-error": "OpenAI was unavailable.",
 };
 
-export function renderReview(root, { commitSha, result }) {
+export function renderReview(root, { repository, commitSha, result }) {
   const { analysis, metadata, findings, counts } = result;
   const ai = analysis.mode === "AI_ENRICHED";
   const overview = element("section", "", "card");
@@ -73,7 +73,9 @@ export function renderReview(root, { commitSha, result }) {
   root.append(overview);
   if (findings.length) renderEvidence(root, result);
   const info = details("Review details", {
-    Commit: commitSha || "Commit was not recorded",
+    ...(repository.startsWith("synthetic:")
+      ? { "Fixture fingerprint": commitSha || "Not recorded" }
+      : { Commit: commitSha || "Commit was not recorded" }),
     Origin: metadata.origin,
     Reviewed: date(metadata.reviewedAt),
     Analysis: analysis.mode,

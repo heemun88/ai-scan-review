@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import rateLimit from "@fastify/rate-limit";
 import swagger from "@fastify/swagger";
 import swaggerUi from "@fastify/swagger-ui";
@@ -46,6 +47,19 @@ export async function buildApp(options: AppOptions) {
       return { status: "ok" };
     },
   );
+  for (const [file, type, paths] of [
+    ["index.html", "text/html", ["/", "/scans/:id"]],
+    ["styles.css", "text/css", ["/styles.css"]],
+    ["app.js", "text/javascript", ["/app.js"]],
+    ["review.js", "text/javascript", ["/review.js"]],
+  ] as const) {
+    const content = await readFile(`public/${file}`, "utf8");
+    for (const path of paths) {
+      app.get(path, { schema: { hide: true } }, (_request, reply) =>
+        reply.type(`${type}; charset=utf-8`).send(content),
+      );
+    }
+  }
   registerScanRoutes(app, options);
   registerStreams(app, options);
   return app;

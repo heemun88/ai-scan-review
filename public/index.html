@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Scan Review</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header>
+    <nav aria-label="Main">
+      <a href="/" class="brand">
+        <svg width="35" height="35" viewBox="0 0 36 36" aria-hidden="true">
+          <rect width="36" height="36" rx="10" fill="#5147e5"/>
+          <path d="M8 15V9h6m8 0h6v6m0 6v6h-6m-8 0H8v-6m5-3 3.5 3.5 7-7" fill="none" stroke="white" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>Scan Review
+      </a>
+      <a href="/docs">API docs
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 12 12 4M4 4h8v8"/></svg>
+      </a>
+    </nav>
+  </header>
+  <div id="status" role="status" class="sr"></div>
+  <main>
+    <section id="home">
+      <div class="intro">
+        <div>
+          <div class="eyebrow">Repository review</div>
+          <h1>Scan a repository</h1>
+          <p>Review Semgrep and Trivy findings together, with prioritized actions linked to the evidence.</p>
+        </div>
+        <svg class="art" viewBox="0 0 280 210" aria-hidden="true">
+          <defs>
+            <pattern id="grid" width="14" height="14" patternUnits="userSpaceOnUse"><circle cx="7" cy="7" r="1" fill="#c1c6ec"/></pattern>
+            <linearGradient id="glass" x2="1" y2="1"><stop stop-color="#fafaff"/><stop offset="1" stop-color="#d1d1ff"/></linearGradient>
+            <linearGradient id="violet" x2="1" y2="1"><stop stop-color="#8f88ff"/><stop offset="1" stop-color="#4736d3"/></linearGradient>
+            <path id="layer" d="M51 79 Q43 75 51 71 L133 28 Q140 24 147 28 L229 71 Q237 75 229 79 L147 122 Q140 126 133 122Z"/>
+          </defs>
+          <path fill="url(#grid)" d="M0 0h280v210H0z"/>
+          <g stroke="#9896ef" stroke-width="1.5">
+            <use href="#layer" y="61" fill="url(#glass)"/>
+            <use href="#layer" y="55" fill="#fcfcff"/>
+            <use href="#layer" y="35" fill="url(#violet)" stroke="#5145cb"/>
+            <use href="#layer" y="29" fill="url(#violet)" stroke="#5145cb"/>
+            <use href="#layer" y="5" fill="#cccaff" fill-opacity=".72"/>
+            <use href="#layer" fill="url(#glass)" fill-opacity=".93"/>
+          </g>
+          <path d="M47 75v62m93-13v62m93-111v62" stroke="#7669ed" stroke-dasharray="3 4"/>
+          <path d="m130 62-27 4 7 14m40-10 27 14-27 5m-8-27-6 28" fill="none" stroke="#5648dc" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M52 24v18m-9-9h18m157 125v14m-7-7h14" stroke="#6559eb" stroke-width="2.5"/>
+        </svg>
+      </div>
+      <form class="card">
+        <label for="repository">GitHub repository URL</label>
+        <div class="entry">
+          <div class="url">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 15l6-6m-4-3 2-2a5 5 0 0 1 7 7l-3 3m-4 4-2 2a5 5 0 0 1-7-7l3-3"/></svg>
+            <input id="repository" type="url" required maxlength="200" placeholder="https://github.com/owner/repository" aria-describedby="hint error" autocomplete="off" spellcheck="false">
+          </div>
+          <button type="submit">Start Scan<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 10h14m-6-6 6 6-6 6"/></svg></button>
+        </div>
+        <p id="error" role="alert"></p>
+        <p id="hint">Only submit public repositories you have permission to review. Scans use the default branch.</p>
+      </form>
+      <aside>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 8 3v6q0 7-8 11-8-4-8-11V5zM9 12l2 2 4-5"/></svg>
+        <div>If AI assistance is enabled, sanitized finding data may be sent to OpenAI. Source code stays local.</div>
+      </aside>
+    </section>
+    <section id="scan" hidden>
+      <a class="back" href="/">← New Scan</a>
+      <h1 tabindex="-1" id="repo">Loading scan…</h1>
+      <p id="connection"></p>
+      <div id="content"></div>
+    </section>
+  </main>
+</body>
+</html>

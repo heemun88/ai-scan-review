@@ -1,0 +1,148 @@
+import { element, renderReview } from "./review.js";
+
+const byId = (id) => document.getElementById(id);
+const form = document.querySelector("form");
+const submit = form.querySelector("button");
+const content = byId("content");
+const stages = ["Preparing", "Scanning", "Analyzing findings", "Generating review"];
+let clock;
+
+form.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (submit.disabled) return;
+  submit.disabled = true;
+  byId("error").textContent = "";
+  try {
+    const response = await fetch("/api/scans", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ repositoryUrl: byId("repository").value.trim() }),
+    });
+    const body = await response.json();
+    if (!response.ok) {
+      byId("error").textContent = body.detail || "Could not start this scan.";
+      return;
+    }
+    history.pushState(null, "", `/scans/${body.id}`);
+    openScan(body.id);
+  } catch {
+    byId("error").textContent = "Unable to reach the scan service. Try again later.";
+  } finally {
+    submit.disabled = false;
+  }
+});
+
+function announce(message) {
+  if (byId("status").textContent !== message) byId("status").textContent = message;
+}
+function progress(scan) {
+  const panel = element("section", "", "card");
+  const title =
+    scan.status === "QUEUED"
+      ? "Queued"
+      : scan.status === "RETRYING"
+        ? "Waiting to retry"
+        : scan.stage;
+  announce(`${title}. ${scan.completedStages} of 4 stages complete.`);
+  const timer = element("span");
+  function tick() {
+    const elapsed = Math.max(0, Math.floor((Date.now() - Date.parse(scan.createdAt)) / 1000));
+    const retry = Math.ceil((Date.parse(scan.nextRetryAt) - Date.now()) / 1000);
+    timer.textContent = `${elapsed}s elapsed`;
+    if (scan.status === "RETRYING")
+      timer.textContent += retry > 0 ? ` · Retry in ${retry}s` : " · Waiting for worker";
+  }
+  tick();
+  clock = setInterval(tick, 1000);
+  const caption = element("p", `Attempt ${scan.attempt} of ${scan.maxAttempts} · `);
+  caption.append(timer);
+  const steps = element("ol");
+  for (const [index, stage] of stages.entries()) {
+    const done = index < scan.completedStages;
+    const current = scan.status === "RUNNING" && stage === scan.stage;
+    const step = element("li", "", done ? "done" : current ? "current" : "");
+    if (current) step.setAttribute("aria-current", "step");
+    step.append(element("span", done ? "✓" : String(index + 1)), stage);
+    steps.append(step);
+  }
+  const sources = element("div", "", "sources");
+  sources.append(
+    element("code", `Semgrep · ${scan.sources.semgrep}`),
+    element("code", `Trivy · ${scan.sources.trivy}`),
+  );
+  panel.append(
+    element("div", `${scan.completedStages} of 4 stages complete`, "eyebrow"),
+    element("h2", title),
+    caption,
+    steps,
+    sources,
+  );
+  content.append(
+    panel,
+    element("p", "You can close this tab and return to this link while the scan runs."),
+  );
+}
+function render(scan) {
+  clearInterval(clock);
+  byId("connection").textContent = "";
+  byId("repo").textContent = scan.repository;
+  document.title = `${scan.repository} · Scan Review`;
+  content.replaceChildren();
+  if (scan.status === "COMPLETED") {
+    renderReview(content, scan);
+    announce("Review complete");
+  } else if (scan.status === "FAILED") {
+    content.append(element("h2", "Scan failed"), element("p", scan.error.message));
+    announce(`Scan failed. ${scan.error.message}`);
+  } else {
+    progress(scan);
+    return true;
+  }
+  return false;
+}
+
+function openScan(id) {
+  byId("home").hidden = true;
+  byId("scan").hidden = false;
+  byId("repo").focus();
+  const url = `/api/scans/${encodeURIComponent(id)}`;
+  async function refresh() {
+    try {
+      const response = await fetch(url);
+      if ([400, 404].includes(response.status)) {
+        clearInterval(clock);
+        content.replaceChildren();
+        byId("connection").textContent = "";
+        byId("repo").textContent = "Scan not found or expired";
+        announce(byId("repo").textContent);
+        return;
+      }
+      if (!response.ok) throw new Error();
+      if (!render(await response.json())) return;
+      const stream = new EventSource(`${url}/events`);
+      function close() {
+        stream.onmessage = null;
+        stream.onerror = null;
+        stream.close();
+      }
+      stream.onerror = () => {
+        close();
+        setTimeout(refresh, 1000);
+      };
+      stream.onmessage = (event) => {
+        try {
+          if (!render(JSON.parse(event.data))) close();
+        } catch {
+          stream.onerror();
+        }
+      };
+    } catch {
+      byId("connection").textContent = "Scan service unavailable. Reconnecting…";
+      announce(byId("connection").textContent);
+      setTimeout(refresh, 4000);
+    }
+  }
+  void refresh();
+}
+window.addEventListener("popstate", () => location.reload());
+if (location.pathname.startsWith("/scans/")) openScan(location.pathname.slice(7));

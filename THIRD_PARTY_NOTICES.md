@@ -1,13 +1,38 @@
 # Third-party notices and license review
 
-**Planning inventory · 16 December 2026**
+**Local inventory · 16 December 2026 · Distribution review open**
 
-No worker build or ruleset has been selected for distribution. This inventory records upstream references for planned components. Release-specific notices remain open.
+Direct dependencies and license identifiers below come from [package-lock.json](package-lock.json). The [Dockerfile](Dockerfile) builds on `node:24-bookworm-slim` and [Compose](docker-compose.yml) uses `redis:7-alpine`. Both tags can move. Capture exact image digests, operating-system packages, transitive dependencies and their notices before distribution. The table records metadata only and grants no clearance.
+
+| Use | Package | Locked version | Declared license |
+|---|---|---|---|
+| Runtime | `@fastify/rate-limit` | 11.3.0 | MIT |
+| Runtime | `@fastify/static` | 11.0.0 | MIT |
+| Runtime | `@fastify/swagger` | 9.10.0 | MIT |
+| Runtime | `@fastify/swagger-ui` | 6.1.5 | MIT |
+| Runtime | `@sinclair/typebox` | 0.34.52 | MIT |
+| Runtime | `bullmq` | 6.7.15 | MIT |
+| Runtime | `fastify` | 5.12.10 | MIT |
+| Runtime | `ioredis` | 6.2.0 | MIT |
+| Runtime | `openai` | 7.76.0 | Apache-2.0 |
+| Runtime | `pino` | 10.4.0 | MIT |
+| Development | `@biomejs/biome` | 2.6.11 | MIT OR Apache-2.0 |
+| Development | `@types/jsdom` | 30.0.0 | MIT |
+| Development | `@types/node` | 24.19.5 | MIT |
+| Development | `jsdom` | 31.3.0 | MIT |
+| Development | `testcontainers` | 12.2.3 | MIT |
+| Development | `tsx` | 4.23.16 | MIT |
+| Development | `typescript` | 6.0.3 | Apache-2.0 |
+| Development | `vitest` | 5.1.2 | MIT |
+
+## Future inputs
+
+The worker contains neither scanner nor any ruleset. Fixture versions are invented labels. The following references are starting points for review at selection time.
 
 | Component | Selected release or revision | Upstream terms |
 |---|---|---|
-| Trivy | Pending first build | [Apache License 2.0](https://github.com/aquasecurity/trivy/blob/main/LICENSE) |
-| Semgrep Community Edition engine | Pending first build | [LGPL 2.1](https://docs.semgrep.dev/licensing) |
+| Trivy | No release selected | [Apache License 2.0](https://github.com/aquasecurity/trivy/blob/main/LICENSE) |
+| Semgrep Community Edition engine | No release selected | [LGPL 2.1](https://docs.semgrep.dev/licensing) |
 | Rules maintained in semgrep/semgrep-rules | No rules selected | [Semgrep Rules License 1.0](https://docs.semgrep.dev/licensing) |
 | Rules from other publishers | No rules selected | Check the [originating repository's license](https://docs.semgrep.dev/licensing) for each selection |
 

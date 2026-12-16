@@ -1,15 +1,23 @@
-FROM node:24-bookworm-slim AS build
+FROM node:24-bookworm-slim AS dependencies
 WORKDIR /app
 COPY package*.json ./
 RUN npm ci
+
+# Reuse the npm cache and keep production installs independent of source edits.
+FROM dependencies AS production
+WORKDIR /production
+COPY package*.json ./
+RUN npm ci --omit=dev --offline --no-audit
+
+FROM dependencies AS build
 COPY tsconfig*.json ./
 COPY src/ src/
-RUN npm run build && npm prune --omit=dev --offline --no-audit
+RUN npm run build
 
 FROM node:24-bookworm-slim AS runtime
 WORKDIR /app
 COPY --from=build /app/package.json ./
-COPY --from=build /app/node_modules node_modules/
+COPY --from=production /production/node_modules node_modules/
 COPY --from=build /app/dist dist/
 USER node
 

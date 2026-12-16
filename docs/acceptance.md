@@ -17,3 +17,5 @@ See the [integration tests](../tests/integration) for the HTTP journey, UI, retr
 ## Local check on 16 December 2026
 
 A jsdom form submission to the compiled API and worker with a temporary Redis container resolved `octocat/Hello-World` to `7fd1a60b01f91b314f59955a4e4d4e80d8edf11d` via GitHub. The simulated review displayed six findings, five actions and a Critical top priority with AI disabled. Reloading the same link restored the recommendation. This check covered the DOM and network journey. Visual layout and live provider output were outside the check.
+
+The same form and reload check also passed against the Docker Compose stack with healthy API, worker and Redis containers. All 185 automated tests passed across 20 files.

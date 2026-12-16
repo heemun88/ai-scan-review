@@ -2,11 +2,11 @@
 
 A developer needs to know what to address first and which findings support the recommendation. This project groups compatible fixes, orders actions by severity and coverage, and keeps the evidence one click away. The intended input is the URL of a public GitHub repository you own.
 
-**Start Scan currently downloads the repository only.** The API enqueues a BullMQ job. The worker pins the default branch commit, downloads its archive from public GitHub without credentials, verifies gzip integrity and removes the temporary archive. You get the commit SHA and compressed size. The worker never extracts files, runs scanners or calls OpenAI. Only the developer preview and tests produce example reviews. See the [acceptance record](docs/acceptance.md).
+**Start Scan currently downloads the repository only.** The API enqueues a BullMQ job. The worker pins the default branch commit, downloads its archive from public GitHub without credentials, verifies gzip integrity and removes the temporary archive. You get the commit SHA and compressed size. The worker never extracts files, runs scanners or calls OpenAI. A separate demo worker runs Semgrep and Trivy on two built-in projects. See the [acceptance record](docs/acceptance.md).
 
 **Local, single-user evaluation only.** Keep the service on loopback. Anyone with network access and a scan link can read retained results. There is no authentication or tenant isolation. Concurrent jobs would share the worker, its storage and its access to secrets. See [ADR 003](docs/decisions/003-separate-api-and-worker.md).
 
-Commercial, hosted and distribution rights remain unverified. Semgrep's maintained rules have restrictions on competing products and SaaS use. No ruleset has been selected or cleared. See [third-party notices](THIRD_PARTY_NOTICES.md).
+Commercial, hosted and distribution rights remain unverified. Semgrep's maintained rules have restrictions on competing products and SaaS use. The demo uses original marker rules. See [third-party notices](THIRD_PARTY_NOTICES.md).
 
 ## Quick start
 
@@ -31,6 +31,14 @@ curl -i http://127.0.0.1:3000/api/scans \
 ```
 
 Expect 200 on both GETs and 202 on a valid POST. Acceptance confirms submission. Check the returned Location for the download outcome. Health checks establish Redis connectivity. Use `make logs` to follow logs and `make down` to stop without deleting the Redis volume. `make up` starts the stack in the background.
+
+### Run the scanners on a built-in project
+
+On the home page choose **demo-markers** or **demo-clean** and select **Run demo**. Semgrep looks for a particular training notice in a JavaScript file. Trivy checks a text file for a fictional workshop token. Expect two findings (Informational and High) or zero, respectively. The severity labels illustrate the review logic. These checks cover no real CVEs or GitHub code.
+
+The dedicated `demo` container consumes the `demos` queue, creates the two files in a private temporary directory and removes it after each attempt. It accepts no file paths, URLs or uploads. The fingerprint stored in the commit field is the first 40 hexadecimal digits of SHA-256 over the serialized fixture files. The API retains the review in Redis and streams progress through the same endpoints used for downloads. Set `AI_ENABLED=false` for a local rules-only review.
+
+Run `make demo-test` to exercise both fixtures in a read-only container without network access after building the image.
 
 ### Walk through a synthetic review
 
@@ -64,6 +72,7 @@ The command uses exported shell variables first, then values from an optional `.
 |---|---|
 | `GET /health` | Readiness, 503 if Redis is unavailable |
 | `GET /docs`, `GET /docs/json` | Interactive documentation and OpenAPI |
+| `POST /api/demos` | `{"fixture":"demo-markers"}` or `{"fixture":"demo-clean"}`. Returns 202 with a scan ID and Location |
 | `POST /api/scans` | JSON above, 10 requests/minute per IP. 202 includes id, status, deduplicated and a Location header pointing to the API resource |
 | `GET /api/scans/:id` | Current snapshot, including 200 for a failed job. DOWNLOADED includes commitSha and archiveBytes. Only COMPLETED includes a review |
 | `GET /api/scans/:id/events` | Server-sent events with full JSON snapshots |
@@ -93,13 +102,13 @@ For local overrides copy [.env.example](.env.example) to an ignored `.env` and r
 | Worker | `AI_ENABLED=true`, `AI_PROVIDER=openai`, `OPENAI_API_KEY=` (optional), `AI_MODEL=gpt-4.1-mini`, `AI_TIMEOUT_MS=30000` |
 | Compose only | `WORKER_CPUS=2`, `WORKER_MEMORY_LIMIT=1g`, `WORKER_TEMP_STORAGE_LIMIT=256m` |
 
-The three Compose limits cover the entire worker. Linux tmpfs at `/tmp` uses memory as it fills and disappears on container stop. Verify limits on the target Docker host. For these three settings `./compose.sh` unsets empty exported values, so a nonempty shell override wins, then a nonempty project file value, then the default. Plain `docker compose up --build` also works with defaults, but an exported empty setting masks the corresponding file value.
+The three Compose limits cover the download worker. The demo has concurrency 1, two CPUs, 1 GiB RAM and 128 MiB of temporary storage. Linux tmpfs at `/tmp` uses memory as it fills and disappears on container stop. Verify limits on the target Docker host. For these three settings `./compose.sh` unsets empty exported values, so a nonempty shell override wins, then a nonempty project file value, then the default. Plain `docker compose up --build` also works with defaults, but an exported empty setting masks the corresponding file value.
 
 BullMQ retains terminal jobs and their results in Redis. Cleanup by age and count is lazy, triggered by later finalizations. A busy queue may evict results early and an idle one may retain them longer than a day. Redis uses a volume, no eviction and AOF with fsync every second. A crash can lose recent writes. This is temporary access without durable history.
 
 ## AI and evidence
 
-The following applies only to the review processor exercised with injected reports. Download jobs ignore AI settings.
+The following applies to the demo worker. Download jobs ignore AI settings.
 
 The processor validates both reports against the scan, attempt and pinned commit before producing a deterministic review. Exact duplicates collapse. Conflicting fixes stay visible for manual review. AI can add prose only. With a worker key and AI enabled, one OpenAI request per attempt may send severity counts and up to ten actions with five finding references each. Fields include opaque IDs, severity, source, conflict and manual-review flags. Repository URLs, source code, raw reports, credentials and evidence text are excluded from the model input.
 
@@ -107,9 +116,9 @@ Missing credentials, disabled AI, provider failures, invalid references, timeout
 
 ## Checks and future upgrades
 
-Use Node 24, npm, Make and a running Docker daemon for `make ci`. It performs a clean install, Biome checks, strict type checking, Vitest including Redis Testcontainers and recovery, TypeScript build and both Docker builds. After `npm ci`, use `make lint`, `make test` or `npm test -- tests/unit/reports.test.ts`. GitHub Actions is configured for pushes and pull requests. Tests use synthetic inputs and fake providers.
+Use Node 24, npm, Make and a running Docker daemon for `make ci`. It performs a clean install, Biome checks, strict type checking, Vitest including Redis Testcontainers and recovery, TypeScript build and all Docker builds including the offline demo test. After `npm ci`, use `make lint`, `make test` or `npm test -- tests/unit/reports.test.ts`. GitHub Actions is configured for pushes and pull requests. Tests use synthetic inputs and fake providers.
 
-Neither Semgrep nor Trivy has a release pin in this build. Before enabling fresh scans and on each future manual upgrade, review exact worker pins, component licenses, rules and data provenance. Check compatible sanitized report examples with the report tests above. Verify both actual tool versions match the API metadata and review details on an authorized acceptance run. Rules and advisory data can change findings at the same commit.
+The demo pins Semgrep 1.125.0 and Trivy 0.76.2. Before enabling fresh scans and on each future manual upgrade, review exact worker pins, component licenses, rules and data provenance. Check compatible sanitized report examples with the report tests above. Verify both actual tool versions match the API metadata and review details on an authorized acceptance run. Rules and advisory data can change findings at the same commit.
 
 ## Scope and development record
 

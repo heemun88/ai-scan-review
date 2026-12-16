@@ -65,12 +65,12 @@
       </form>
       <aside>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 8 3v6q0 7-8 11-8-4-8-11V5zM9 12l2 2 4-5"/></svg>
-        <div>No security scan runs and no report is generated. Nothing is sent to OpenAI.</div>
+        <div>No security scan runs for a GitHub URL. Downloads generate no report and send nothing to OpenAI.</div>
       </aside>
       <form class="card" id="demo">
         <div class="eyebrow">Synthetic verification</div>
         <h2>Try a built-in repository</h2>
-        <p id="demo-hint">Run real Semgrep and Trivy checks for toy markers only. The demo uses synthetic files and never contacts GitHub.</p>
+        <p id="demo-hint">Run real Semgrep and Trivy checks for toy markers only. The demo uses synthetic files and never contacts GitHub. If enabled and configured, OpenAI receives summary counts and selected finding references.</p>
         <div class="entry">
           <label class="sr" for="fixture">Synthetic repository</label>
           <select id="fixture" aria-describedby="demo-hint demo-error">

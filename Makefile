@@ -1,4 +1,4 @@
-.PHONY: up down logs lint test ci
+.PHONY: up down logs lint test ci demo-test
 
 up:
 	./compose.sh up --build -d
@@ -23,3 +23,8 @@ ci:
 	npm run build
 	docker build --target api .
 	docker build --target worker .
+	$(MAKE) demo-test
+
+demo-test:
+	docker build --target demo -t ai-scan-review-demo-test .
+	docker run --rm -i --network none --read-only --tmpfs /tmp:size=128m,mode=1777 ai-scan-review-demo-test node --input-type=module < tests/demo-smoke.mjs

@@ -25,14 +25,14 @@ Direct dependencies and license identifiers below come from [package-lock.json](
 | Development | `typescript` | 6.0.3 | Apache-2.0 |
 | Development | `vitest` | 5.1.2 | MIT |
 
-## Future inputs
+## Demo tools
 
-The worker contains neither scanner nor any ruleset. Fixture versions are invented labels. The following references are starting points for review at selection time.
+The demo image alone includes both tools. The application defines the two marker rules in src/infrastructure/demo-input.ts. Include the Python environment and bundled Trivy checks in any distribution review.
 
 | Component | Selected release or revision | Upstream terms |
 |---|---|---|
-| Trivy | No release selected | [Apache License 2.0](https://github.com/aquasecurity/trivy/blob/main/LICENSE) |
-| Semgrep Community Edition engine | No release selected | [LGPL 2.1](https://docs.semgrep.dev/licensing) |
+| Trivy | 0.76.2 (image digest in Dockerfile) | [Apache License 2.0](https://github.com/aquasecurity/trivy/blob/main/LICENSE) |
+| Semgrep Community Edition engine | 1.125.0 | [LGPL 2.1](https://docs.semgrep.dev/licensing) |
 | Rules maintained in semgrep/semgrep-rules | No rules selected | [Semgrep Rules License 1.0](https://docs.semgrep.dev/licensing) |
 | Rules from other publishers | No rules selected | Check the [originating repository's license](https://docs.semgrep.dev/licensing) for each selection |
 

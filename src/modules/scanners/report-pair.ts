@@ -1,4 +1,5 @@
 import type { Observation } from "../review/index.js";
+import { parseDemoTrivy } from "./demo.js";
 import { parseSemgrep } from "./semgrep.parser.js";
 import { parseTrivy } from "./trivy.parser.js";
 
@@ -13,6 +14,7 @@ export interface ReportEnvelope extends ReportContext {
   source: Observation["source"];
   timestamp: string;
   json: string;
+  format?: "workshop-token";
 }
 
 export function parseReportPair(
@@ -40,7 +42,10 @@ export function parseReportPair(
   try {
     return [
       ...parseSemgrep(JSON.parse(semgrep.json), semgrep.timestamp),
-      ...parseTrivy(JSON.parse(trivy.json), trivy.timestamp),
+      ...(trivy.format === "workshop-token" ? parseDemoTrivy : parseTrivy)(
+        JSON.parse(trivy.json),
+        trivy.timestamp,
+      ),
     ];
   } catch {
     // JSON syntax errors can include the original payload.

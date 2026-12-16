@@ -142,3 +142,39 @@ it("bounds cold requests and never dispatches rejected submissions after Redis r
     proxy.close();
   }
 }, 10000);
+
+it("acknowledges accepted work from one state read even during rapid transitions", async () => {
+  const queue = new RedisScanQueue(config({ REDIS_URL: `${config().redisUrl}/3` }));
+  try {
+    let running = false;
+    const state = vi.spyOn(queue.queue, "getJobState").mockImplementation(async () => {
+      running = !running;
+      return running ? "active" : "waiting";
+    });
+    const first = await queue.submit("test/race");
+    expect(first).toMatchObject({ status: "RUNNING", deduplicated: false });
+    expect(state).toHaveBeenCalledExactlyOnceWith(first.id);
+    state.mockResolvedValueOnce("completed");
+    expect(await queue.submit("test/race")).toEqual({
+      id: first.id,
+      status: "COMPLETED",
+      deduplicated: true,
+    });
+    state.mockResolvedValueOnce("failed");
+    expect((await queue.submit("test/race")).status).toBe("FAILED");
+    state.mockResolvedValueOnce("unknown");
+    await expect(queue.submit("test/race")).rejects.toThrow("Scan no longer retained");
+  } finally {
+    await queue.close();
+  }
+});
+
+it("reports a download that finished before submission returned", async () => {
+  const queue = new RedisScanQueue(config({ REDIS_URL: `${config().redisUrl}/4` }), "download");
+  try {
+    vi.spyOn(queue.queue, "getJobState").mockResolvedValue("completed");
+    expect((await queue.submit("test/download")).status).toBe("DOWNLOADED");
+  } finally {
+    await queue.close();
+  }
+});

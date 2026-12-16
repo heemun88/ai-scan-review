@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { Queue } from "bullmq";
 import type { ApiConfig, WorkerConfig } from "../../config/config.js";
-import type { ScanQueue, ScanResult } from "../../modules/scans/index.js";
+import type { ScanQueue, ScanResult, Submission } from "../../modules/scans/index.js";
 import { connection, queueName } from "./connection.js";
 import { readSnapshot } from "./snapshot.js";
 export type JobResult = ScanResult | { archiveBytes: number };
@@ -52,9 +52,19 @@ export class RedisScanQueue implements ScanQueue {
       { jobId: candidate, deduplication: { id: repository } },
     );
     if (!id) throw new Error("Missing scan ID");
-    const snapshot = await this.get(id);
-    if (!snapshot) throw new Error("Scan no longer retained");
-    return { id, status: snapshot.status, deduplicated: id !== candidate };
+    // A worker can transition repeatedly while a full snapshot is being assembled.
+    const state = await this.queue.getJobState(id);
+    if (state === "unknown") throw new Error("Scan no longer retained");
+    const statuses: Record<typeof state, Submission["status"]> = {
+      waiting: "QUEUED",
+      "waiting-children": "QUEUED",
+      prioritized: "QUEUED",
+      active: "RUNNING",
+      delayed: "RETRYING",
+      failed: "FAILED",
+      completed: this.mode === "download" ? "DOWNLOADED" : "COMPLETED",
+    };
+    return { id, status: statuses[state], deduplicated: id !== candidate };
   }
   async get(id: string) {
     await this.requireConnection();

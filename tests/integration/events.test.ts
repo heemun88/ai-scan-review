@@ -106,10 +106,9 @@ it("subscribes before reading and coalesces signals while a snapshot is pending"
 
 it("reconciles dropped events, ends after the terminal snapshot and reads anew on reconnect", async () => {
   const connect = await start(80);
-  get.mockResolvedValue(running);
+  get.mockResolvedValueOnce(running).mockResolvedValue(failed);
   const client = read(await connect());
   expect(await client.snapshot()).toEqual(running);
-  get.mockResolvedValue(failed);
   expect(await client.snapshot()).toEqual(failed);
   expect(await client.frame()).toBeUndefined();
   const next = read(await connect());

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { afterEach, expect, it, vi } from "vitest";
 import { RedisScanQueue } from "../../src/infrastructure/queue/queue.js";
@@ -11,7 +12,11 @@ let queue: RedisScanQueue;
 let worker: ReturnType<typeof createScanWorker>;
 afterEach(async () => {
   await worker?.close();
-  await queue?.close();
+  try {
+    await queue?.queue.drain(true);
+  } finally {
+    await queue?.close();
+  }
 });
 async function start(reports: ScanInput["reports"], env: Record<string, string> = {}) {
   const settings = config({ AI_ENABLED: "true", ...env });
@@ -19,19 +24,30 @@ async function start(reports: ScanInput["reports"], env: Record<string, string> 
   const resolve = vi.fn().mockResolvedValueOnce(sha).mockResolvedValue("b".repeat(40));
   const generate = vi.fn().mockRejectedValue(new Error("provider unavailable"));
   worker = createScanWorker(settings, { resolve, reports }, { generate });
-  const { id } = await queue.submit("test/project");
+  const { id } = await queue.submit(`test/${randomUUID()}`);
   return { id, resolve, generate };
 }
 it("retries twice, honors retry hints, pins the first SHA and publishes one review", async () => {
   const revisions: string[] = [];
-  const { id, resolve, generate } = await start(async (context) => {
-    revisions.push(context.commitSha);
-    if (context.attempt < 3) throw new TransientFailure(400);
-    return pair(context);
-  });
+  const retryAfterMs = 400;
+  let firstFailureAt = Number.NaN;
+  const { id, resolve, generate } = await start(
+    async (context) => {
+      revisions.push(context.commitSha);
+      if (context.attempt === 1) {
+        // Keep the delayed job observable even if the test resumes after the retry is due.
+        await worker.pause(true);
+        firstFailureAt = Date.now();
+      }
+      if (context.attempt < 3) throw new TransientFailure(retryAfterMs);
+      return pair(context);
+    },
+    { WORKER_CONCURRENCY: "1" },
+  );
   const retry = await waitForStatus(queue, id, "RETRYING");
   expect(retry.sources).toEqual({ semgrep: "PENDING", trivy: "PENDING" });
-  expect(Date.parse(retry.nextRetryAt) - Date.now()).toBeGreaterThan(150);
+  expect(Date.parse(retry.nextRetryAt) - firstFailureAt).toBeGreaterThanOrEqual(retryAfterMs);
+  await worker.resume();
   const result = await waitForStatus(queue, id, "COMPLETED");
   expect(resolve).toHaveBeenCalledTimes(1);
   expect(revisions).toEqual([sha, sha, sha]);

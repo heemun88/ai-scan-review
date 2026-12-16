@@ -6,7 +6,11 @@ import { ScanFailure, withinAttempt } from "./lifecycle.js";
 import { type ScanProgress, type ScanResult, type SourceStatus, stages } from "./snapshot.js";
 
 export interface ScanInput {
-  resolve(repository: string, signal: AbortSignal): Promise<string>;
+  resolve(
+    repository: string,
+    signal: AbortSignal,
+    context: Pick<ReportContext, "scanId" | "attempt">,
+  ): Promise<string>;
   reports(
     context: ReportContext,
     signal: AbortSignal,
@@ -43,7 +47,9 @@ export function processScan(
     }
     const { repository, scanId } = attempt;
     await stage(0, "PENDING");
-    const commitSha = attempt.commitSha ?? (await input.resolve(repository, signal));
+    const commitSha =
+      attempt.commitSha ??
+      (await input.resolve(repository, signal, { scanId, attempt: attempt.attempt }));
     signal.throwIfAborted();
     if (!/^[a-f0-9]{40}$/.test(commitSha)) throw new ScanFailure("SCAN_FAILED");
     if (!attempt.commitSha) await attempt.pin(commitSha);

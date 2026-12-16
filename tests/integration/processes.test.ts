@@ -81,6 +81,8 @@ it.each([true, false])(
           },
           { timeout: 5000 },
         );
+        expect(worker.output()).toContain('"githubStatus":200');
+        expect(worker.output()).toContain(`"scanId":"${id}"`);
       } else expect(await response.json()).toMatchObject({ code: "QUEUE_UNAVAILABLE" });
       await vi.waitFor(() => expect(api.output()).toContain(response.headers.get("x-request-id")));
     } finally {

@@ -123,3 +123,27 @@ it("cancels a stalled metadata response on shutdown as a transient failure", asy
     await queue.close();
   }
 }, 15000);
+
+it.each([
+  [429, "GITHUB_RATE_LIMITED"],
+  [503, "GITHUB_UNAVAILABLE"],
+] as const)(
+  "retains the GitHub failure after HTTP %i retries",
+  async (status, code) => {
+    const settings = config({ LOG_LEVEL: "silent", SCAN_MAX_RETRIES: "1" });
+    const queue = new RedisScanQueue(settings);
+    const request = vi.fn(async () => new Response("secret", { status }));
+    const worker = startWorker(settings, { request });
+    try {
+      const { id } = await queue.submit("owner/retrying");
+      const snapshot = await waitForStatus(queue, id, "FAILED");
+      expect(snapshot.error.code).toBe(code);
+      expect(request).toHaveBeenCalledTimes(2);
+      expect(JSON.stringify(snapshot)).not.toContain("secret");
+    } finally {
+      await worker.close();
+      await queue.close();
+    }
+  },
+  15000,
+);

@@ -99,7 +99,7 @@ export function createJobWorker(
       } catch (error) {
         if (error instanceof TransientFailure) {
           if (job.attemptsMade + 1 >= (job.opts.attempts ?? 1))
-            throw new UnrecoverableError("RETRIES_EXHAUSTED");
+            throw new UnrecoverableError(error.code);
           // Override this attempt's local backoff only. The persisted job keeps its original base delay.
           const base =
             typeof job.opts.backoff === "object"

@@ -6,8 +6,11 @@ export class ScanFailure extends Error {
   }
 }
 export class TransientFailure extends Error {
-  constructor(readonly retryAfterMs = 0) {
-    super("SCAN_FAILED");
+  constructor(
+    readonly retryAfterMs = 0,
+    readonly code: FailureCode = "RETRIES_EXHAUSTED",
+  ) {
+    super(code);
   }
 }
 

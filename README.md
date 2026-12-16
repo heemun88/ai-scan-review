@@ -80,3 +80,9 @@ Two optional tools stay outside the application. `make demo-test` builds an isol
 Codex and delegated coding agents helped plan, implement, test, review and document the project. Mocked scans keep the exercise reproducible across repositories. Real repository analysis, private repository access and durable history are outside this PoC.
 
 [Architecture and decisions](docs/architecture/overview.md) · [Acceptance checks](docs/acceptance.md)
+
+### GitHub diagnostics
+
+Run `docker compose logs -f worker` and match `scanId` to the ID in the scan link. Each commit lookup emits a `github.commit` event with the attempt and `githubStatus`. A null status means no HTTP response was received. Failures include a safe code and, when available, the requested retry delay in milliseconds. Logs omit repository URLs, response bodies and credentials.
+
+GitHub can return 404 for a private or missing repository. A 403 with quota or retry headers and a 429 indicate rate limiting. Other 403 responses indicate denied access. A 409 can indicate an empty repository. Network errors, 408 and server errors use the transient retry budget. The final review screen shows a reason if the lookup fails.

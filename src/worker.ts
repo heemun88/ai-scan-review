@@ -6,12 +6,68 @@ import { createOpenAIProvider } from "./infrastructure/openai/provider.js";
 import { run } from "./infrastructure/process.js";
 import { createScanWorker } from "./infrastructure/queue/worker.js";
 import { mockReports } from "./modules/scanners/mock.js";
-import { ScanFailure, TransientFailure } from "./modules/scans/index.js";
+import {
+  failureMessages,
+  ScanFailure,
+  type ScanInput,
+  TransientFailure,
+} from "./modules/scans/index.js";
 import { logger } from "./shared/logging.js";
 
 interface WorkerOptions {
   request?: typeof fetch;
   signal?: AbortSignal;
+}
+
+function lookupFailure(error: DownloadError, status: number | null) {
+  if (error.kind === "transient") {
+    const limited = status === 429 || status === 403;
+    return new TransientFailure(
+      error.retryAfterMs,
+      limited ? "GITHUB_RATE_LIMITED" : "GITHUB_UNAVAILABLE",
+    );
+  }
+  if (error.kind === "size") return new ScanFailure("SIZE_LIMIT");
+  if (status === 404) return new ScanFailure("REPOSITORY_INACCESSIBLE");
+  if (status === 401 || status === 403) return new ScanFailure("GITHUB_ACCESS_DENIED");
+  if (status === 409) return new ScanFailure("GITHUB_CONFLICT");
+  if (status && status >= 300 && status < 400) return new ScanFailure("GITHUB_REDIRECT");
+  return new ScanFailure("GITHUB_INVALID_RESPONSE");
+}
+
+export function githubResolver(
+  log: Pick<ReturnType<typeof logger>, "info" | "warn">,
+  request = fetch,
+  withShutdown: (signal: AbortSignal) => AbortSignal = (signal) => signal,
+): ScanInput["resolve"] {
+  return async (repository, signal, { scanId, attempt }) => {
+    const context = { event: "github.commit", scanId, attempt };
+    let githubStatus: number | null = null;
+    const active = withShutdown(signal);
+    try {
+      const sha = await resolveCommit(
+        `https://github.com/${repository}`,
+        active,
+        async (url, opts) => {
+          const response = await request(url, opts);
+          githubStatus = response.status;
+          return response;
+        },
+      );
+      log.info({ ...context, githubStatus });
+      return sha;
+    } catch (error) {
+      if (!(error instanceof DownloadError)) throw error;
+      const failure = active.aborted ? new TransientFailure() : lookupFailure(error, githubStatus);
+      log.warn({
+        ...context,
+        githubStatus,
+        code: active.aborted ? "LOOKUP_ABORTED" : failure.code,
+        retryAfterMs: error.retryAfterMs || undefined,
+      });
+      throw failure;
+    }
+  };
 }
 
 export function startWorker(config: WorkerConfig, options: WorkerOptions = {}) {
@@ -23,22 +79,7 @@ export function startWorker(config: WorkerConfig, options: WorkerOptions = {}) {
   const worker = createScanWorker(
     config,
     {
-      async resolve(repository, signal) {
-        try {
-          return await resolveCommit(
-            `https://github.com/${repository}`,
-            withShutdown(signal),
-            options.request,
-          );
-        } catch (error) {
-          if (error instanceof DownloadError) {
-            if (error.kind === "transient") throw new TransientFailure(error.retryAfterMs);
-            if (error.kind === "size") throw new ScanFailure("SIZE_LIMIT");
-            if (error.kind === "inaccessible") throw new ScanFailure("REPOSITORY_INACCESSIBLE");
-          }
-          throw error;
-        }
-      },
+      resolve: githubResolver(log, options.request, withShutdown),
       async reports(context, signal) {
         try {
           return await mockReports(context, withShutdown(signal));
@@ -61,12 +102,12 @@ export function startWorker(config: WorkerConfig, options: WorkerOptions = {}) {
       durationMs: Date.now() - (job.processedOn ?? job.timestamp),
     }),
   );
-  worker.on("failed", (job) =>
+  worker.on("failed", (job, error) =>
     log.warn({
       scanId: job?.id,
       attempt: job?.attemptsStarted,
       durationMs: job && Date.now() - (job.processedOn ?? job.timestamp),
-      code: "SCAN_FAILED",
+      code: Object.hasOwn(failureMessages, error.message) ? error.message : "SCAN_FAILED",
     }),
   );
   return worker;

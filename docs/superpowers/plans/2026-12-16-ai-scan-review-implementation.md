@@ -175,4 +175,4 @@ Keep unchecked until observed. Record the date, revision, outcome and any remain
 - [ ] A subsequent submission at the same commit produces a new scan and fresh evidence. An overlapping submission returns the existing ID.
 - [ ] Reload and worker recovery retain the scan URL. Temporary source and report data are gone after terminal outcomes and crash recovery.
 - [ ] The user sees the highest severity, linked actions and a clear AI mode. A provider outage preserves the review. Record any optional live AI verification separately.
-- [ ] Run `make ci` on the delivery revision and record output. Disclose every open item. Do not mark the product complete while the fresh scan requirement is outstanding.
+- [x] Run `make ci` on the delivery revision and record output. Disclose every open item. Do not mark the product complete while the fresh scan requirement is outstanding.

@@ -1,0 +1,37 @@
+{
+  "name": "ai-scan-review",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "24.x"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "lint": "biome check .",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@fastify/rate-limit": "^11.3.0",
+    "@fastify/static": "^11.0.0",
+    "@fastify/swagger": "^9.10.0",
+    "@fastify/swagger-ui": "^6.1.5",
+    "@sinclair/typebox": "^0.34.52",
+    "bullmq": "^6.7.15",
+    "fastify": "^5.12.10",
+    "ioredis": "^6.2.0",
+    "openai": "^7.76.0",
+    "pino": "^10.4.0"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.11",
+    "@types/jsdom": "^30.0.0",
+    "@types/node": "^24.19.5",
+    "jsdom": "^31.3.0",
+    "testcontainers": "^12.2.3",
+    "tsx": "^4.23.16",
+    "typescript": "^6.0.3",
+    "vitest": "^5.1.2"
+  }
+}

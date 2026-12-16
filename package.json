@@ -10,7 +10,8 @@
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
     "lint": "biome check .",
-    "test": "vitest run"
+    "test": "vitest run",
+    "download": "tsx src/download.ts"
   },
   "dependencies": {
     "@fastify/rate-limit": "^11.3.0",

@@ -24,6 +24,18 @@ node --import tsx tests/preview.ts
 3. Inspect the two actions and their linked findings. Expect one Informational and one Unknown. Filter by severity and check that the overall totals stay the same. The deterministic mode shows that AI is disabled.
 4. Stop with Ctrl+C. This discards the preview. Commit and tool metadata are synthetic, and this preview does not exercise queue deduplication or recovery.
 
+### Download your public GitHub repository
+
+With Node.js 24 and dependencies installed via `npm ci`, replace `owner/repo` with your repository.
+
+```sh
+npm run download -- https://github.com/owner/repo
+```
+
+This standalone command prints JSON with the default branch commit `sha` and the local `path` to `source.tar.gz`. It uses public GitHub requests without credentials. It verifies gzip integrity without extracting, executing or scanning files. The API and worker do not use this archive.
+
+The command reads shell environment variables. `MAX_REPOSITORY_SIZE_MB` (default 100 MiB) limits both downloaded and expanded bytes. `SCAN_TIMEOUT_SECONDS` (default 300) covers the whole operation. Failed downloads remove partial files. When finished, delete the printed file and its containing `github-download-*` directory.
+
 ### Start the local stack
 
 Use Docker with Compose v2 and Linux containers. No environment file or provider credentials are required.

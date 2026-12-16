@@ -2,7 +2,7 @@
 
 **16 December 2026 · Product acceptance blocked**
 
-The [design](superpowers/specs/2026-12-16-ai-scan-review-design.md) requires fresh evidence from a URL alone. The local stack returns HTTP 503 with `SCAN_UNAVAILABLE` before enqueueing. The worker monitors Redis without consuming jobs. There is no production repository acquisition or scanner execution. The [implementation plan](superpowers/plans/2026-12-16-ai-scan-review-implementation.md) keeps both gates open.
+The [design](superpowers/specs/2026-12-16-ai-scan-review-design.md) requires fresh evidence from a URL alone. The local stack returns HTTP 503 with `SCAN_UNAVAILABLE` before enqueueing. The worker monitors Redis without consuming jobs. The production stack has no repository acquisition or scanner execution. The [standalone download command](../README.md#download-your-public-github-repository) only saves an archive. The [implementation plan](superpowers/plans/2026-12-16-ai-scan-review-implementation.md) keeps both gates open.
 
 ## Observed locally
 

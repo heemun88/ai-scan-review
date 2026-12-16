@@ -23,7 +23,11 @@ The user's only required actions are entering the URL of their own public GitHub
 | Raw Semgrep and Trivy reports | Temporary, scoped to one attempt | Worker only |
 | Final review and job state | Redis under the age and count policy in §5 | Sanitized API response and UI |
 
-Release temporary data after success, failure and timeout. Reclaim abandoned data after a crash. Never persist source files or raw reports in Redis, logs or AI requests. Users need no prepared reports, uploads or manual scanner commands.
+**Report storage (A).** Redis retains the completed review with normalized findings, grouped actions, summary, analysis mode and metadata. The same URL remains readable until retention removes the job. Temporary cleanup never deletes the published review.
+
+**Temporary cleanup (B).** Each attempt owns separate temporary data. After work stops, clean up on success, failure, timeout or graceful shutdown, including before a retry. At worker startup, reclaim abandoned attempts from the worker’s own storage before accepting new work. Skip active or uncertain ownership. Record cleanup failures without exposing contents and retry reclamation at the next startup. No periodic sweeper in the MVP.
+
+Never persist source files or raw reports in Redis, logs or AI requests. Users need no prepared reports, uploads or manual scanner commands.
 
 **Acceptance boundary.** Fresh scans are required for product acceptance. This specification records their expected behavior. The implementation mechanics of repository acquisition and scanner execution remain outside the accompanying plan. Fixtures are test-only and cannot satisfy end-to-end acceptance.
 

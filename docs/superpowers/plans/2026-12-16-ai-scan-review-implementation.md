@@ -81,9 +81,10 @@ expect(review.actions.flatMap(action => action.findingIds).sort())
 
 ## Gate A. Required integration dependency
 
-**Selected model · Embedded.** Scanning belongs to application-managed infrastructure. The local MVP uses one shared worker container under [ADR 003](../../decisions/003-separate-api-and-worker.md). Jobs have no separate security boundary. Cleanup after crashes and licensing remain open. The execution dependency remains open.
+**Selected model · Embedded.** Scanning belongs to application-managed infrastructure. The local MVP uses one shared worker container under [ADR 003](../../decisions/003-separate-api-and-worker.md). Jobs have no separate security boundary. Only the final review is retained in Redis under §5. Clean temporary data after each attempt and reclaim abandoned data at startup. Licensing remains open. The execution dependency remains open.
 
 - [ ] Record the availability of the real fresh-scan capability separately from parser compatibility. Until available, report `SCAN_UNAVAILABLE` as HTTP 503 on production submission before enqueueing. Keep existing status reads accessible. Tests may inject an isolated data double.
+- [ ] In `tests/integration/cleanup.test.ts` use disposable test directories for concurrent attempts. Verify cleanup after completion, failure, timeout, retry and graceful shutdown. Simulate restart with abandoned, active and unknown-owner directories. Only abandoned data may be removed at startup. Confirm the retained review is still readable by ID after cleanup. Run `npm test -- tests/integration/cleanup.test.ts` and expect all cases to pass.
 - [ ] Keep §1 lifetime checks open for real source and raw report cleanup after success, timeout, failure and worker loss. Unit tests for synthetic data cannot close this gate. Tasks below can proceed independently using test-only dependencies.
 
 ### Task 6. Submission and snapshots

@@ -30,19 +30,25 @@ export function parseTrivy(report: unknown, timestamp: string): Observation[] {
         InstalledVersion: version,
         Severity: originalSeverity,
         FixedVersion: fix,
-      }): Observation => ({
-        source: "trivy",
-        timestamp,
-        ruleId,
-        location,
-        component,
-        version,
-        originalSeverity,
-        title: ruleId,
-        description: `Trivy reported an advisory for ${component} ${version}.`,
-        evidenceRef: `trivy:${ruleId}:${location}:${component}@${version}`,
-        remediation: fix?.trim() ? `Update ${component} to ${fix.trim()}` : undefined,
-      }),
+      }): Observation => {
+        const fixedVersion = fix?.trim() || undefined;
+        // Only a single version token supports an unambiguous update.
+        const single = fixedVersion && /^v?[0-9][A-Za-z0-9._+~:-]*$/.test(fixedVersion);
+        return {
+          source: "trivy",
+          timestamp,
+          ruleId,
+          location,
+          component,
+          version,
+          originalSeverity,
+          title: ruleId,
+          fixedVersion,
+          description: `Trivy reported an advisory for ${component} ${version}.${fixedVersion && !single ? ` Reported fixed versions include ${fixedVersion}.` : ""}`,
+          evidenceRef: `trivy:${ruleId}:${location}:${component}@${version}`,
+          remediation: single ? `Update ${component} to ${fixedVersion}` : undefined,
+        };
+      },
     ),
   );
 }

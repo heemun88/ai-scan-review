@@ -8,6 +8,7 @@ export interface Observation {
   version?: string;
   location: string;
   originalSeverity: string;
+  fixedVersion?: string;
   remediation?: string;
   title: string;
   description: string;
@@ -35,6 +36,7 @@ export function normalizeFindings(observations: readonly Observation[]): Finding
     version,
     location,
     originalSeverity,
+    fixedVersion,
     remediation,
     title,
     description,
@@ -42,7 +44,15 @@ export function normalizeFindings(observations: readonly Observation[]): Finding
     timestamp,
   } of observations) {
     const issue = { source, ruleId, component, version, location };
-    const evidence = { ...issue, originalSeverity, remediation, title, description, evidenceRef };
+    const evidence = {
+      ...issue,
+      originalSeverity,
+      fixedVersion,
+      remediation,
+      title,
+      description,
+      evidenceRef,
+    };
     const id = stableId(evidence);
     const existing = unique.get(id);
     if (existing) {
@@ -68,7 +78,7 @@ export function normalizeFindings(observations: readonly Observation[]): Finding
   }
   for (const group of groups.values()) {
     const labels = new Set(group.map((f) => f.originalSeverity.trim().toLowerCase()));
-    const remedies = new Set(group.map((f) => f.remediation));
+    const remedies = new Set(group.map((f) => JSON.stringify([f.fixedVersion, f.remediation])));
     if (labels.size > 1 || remedies.size > 1) for (const finding of group) finding.conflict = true;
   }
   return [...unique.values()].sort((a, b) => a.id.localeCompare(b.id));

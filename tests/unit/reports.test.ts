@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect, it } from "vitest";
-import { normalizeFindings } from "../../src/modules/review/index.js";
+import { buildReview, normalizeFindings } from "../../src/modules/review/index.js";
 import { parseReportPair, type ReportEnvelope } from "../../src/modules/scanners/index.js";
 
 const expected = {
@@ -113,4 +113,58 @@ it("distinguishes colon-bearing paths from line and column delimiters", () => {
   expect(new Set(observations.map((o) => o.evidenceRef)).size).toBe(2);
   expect(new Set(observations.map((o) => o.location)).size).toBe(2);
   expect(normalizeFindings(observations)).toHaveLength(2);
+});
+
+function parseRanges(...ends: unknown[]) {
+  const results = ends.map((end) => ({
+    check_id: "rule",
+    path: "a",
+    start: { line: 3, col: 2 },
+    end,
+    extra: { severity: "INFO" },
+  }));
+  return parse(
+    { ...semgrep, json: JSON.stringify({ results }) },
+    { ...trivy, json: '{"Results":[]}' },
+  );
+}
+it("keeps Semgrep ranges distinct when only the end differs", () => {
+  const findings = normalizeFindings(
+    parseRanges({ line: 3, col: 4 }, { line: 3, col: 5 }, { line: 4 }),
+  );
+  expect(findings.map((f) => f.location).sort()).toEqual(["a:3:2-3:4", "a:3:2-3:5", "a:3:2-4"]);
+  expect(new Set(findings.map((f) => f.evidenceRef)).size).toBe(3);
+});
+it.each([null, {}, { line: 2 }, { line: 3, col: 1 }, { line: 4, col: 0 }, { line: 3.1 }])(
+  "rejects malformed or reversed end %o",
+  (end) => expect(() => parseRanges(end)).toThrow(),
+);
+it.each(["2.0, 3.0", "2.0 or 3.0", "2.0|3.0"])(
+  "keeps ambiguous versions %s as separate evidence for manual review",
+  (fix) => {
+    const Vulnerabilities = ["a", "b"].map((VulnerabilityID) => ({
+      VulnerabilityID,
+      PkgName: "widget",
+      InstalledVersion: "1",
+      Severity: "HIGH",
+      FixedVersion: fix,
+    }));
+    const json = JSON.stringify({ Results: [{ Target: "example.lock", Vulnerabilities }] });
+    const review = buildReview(parse({ ...semgrep, json: '{"results":[]}' }, { ...trivy, json }));
+    expect(review.actions).toHaveLength(2);
+    expect(review.actions.every((a) => a.manualReview && a.findingIds.length === 1)).toBe(true);
+    for (const finding of review.findings) expect(finding.description).toContain(fix);
+  },
+);
+it("flags conflicting ambiguous fix lists for the same advisory", () => {
+  const Vulnerabilities = ["2, 3", "2, 4"].map((FixedVersion) => ({
+    VulnerabilityID: "a",
+    PkgName: "widget",
+    InstalledVersion: "1",
+    Severity: "HIGH",
+    FixedVersion,
+  }));
+  const json = JSON.stringify({ Results: [{ Target: "example.lock", Vulnerabilities }] });
+  const review = buildReview(parse({ ...semgrep, json: '{"results":[]}' }, { ...trivy, json }));
+  expect(review.findings.map((f) => f.conflict)).toEqual([true, true]);
 });

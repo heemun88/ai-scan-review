@@ -131,6 +131,8 @@ AI failure never retries the entire job or hides a completed deterministic revie
 
 ## 8. Configuration and operation
 
+**Licensing.** Maintain [Third-party notices](../../../THIRD_PARTY_NOTICES.md) with exact tool versions and separate rule provenance. Review rights for the intended distribution before sharing a build or deploying to production. Document commercial restrictions in the README.
+
 **Tool versions.** Pin exact Semgrep and Trivy releases in the worker build. Update manually in reviewed changes and verify parser compatibility before merging. Record both actual tool versions in each review and show them in review details. A pinned release and commit alone do not guarantee identical findings when rules or data change. Automated version updates are out of MVP scope.
 
 **Resource policy.** Define infrastructure defaults for worker CPU, memory and temporary storage in `docker-compose.yml`. Allow overrides through `WORKER_CPUS`, `WORKER_MEMORY_LIMIT` and `WORKER_TEMP_STORAGE_LIMIT`. Use a nonempty shell value first, then a nonempty project `.env` value, then the Compose default. These limits apply to the shared container as a whole. Choose numeric defaults during container validation and document any host-specific storage constraints.

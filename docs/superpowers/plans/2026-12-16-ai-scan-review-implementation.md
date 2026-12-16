@@ -81,7 +81,7 @@ expect(review.actions.flatMap(action => action.findingIds).sort())
 
 ## Gate A. Required integration dependency
 
-**Selected model · Embedded.** Scanning belongs to application-managed infrastructure. The local MVP uses one shared worker container under [ADR 003](../../decisions/003-separate-api-and-worker.md). Jobs have no separate security boundary. Only the final review is retained in Redis under §5. Clean temporary data after each attempt and reclaim abandoned data at startup. Licensing remains open. The execution dependency remains open.
+**Selected model · Embedded.** Scanning belongs to application-managed infrastructure. The local MVP uses one shared worker container under [ADR 003](../../decisions/003-separate-api-and-worker.md). Jobs have no separate security boundary. Only the final review is retained in Redis under §5. Clean temporary data after each attempt and reclaim abandoned data at startup. The licensing policy is recorded in [Third-party notices](../../../THIRD_PARTY_NOTICES.md). Release-specific clearance remains pending. The execution dependency remains open.
 
 - [ ] Record the availability of the real fresh-scan capability separately from parser compatibility. Until available, report `SCAN_UNAVAILABLE` as HTTP 503 on production submission before enqueueing. Keep existing status reads accessible. Tests may inject an isolated data double.
 - [ ] In `tests/integration/cleanup.test.ts` use disposable test directories for concurrent attempts. Verify cleanup after completion, failure, timeout, retry and graceful shutdown. Simulate restart with abandoned, active and unknown-owner directories. Only abandoned data may be removed at startup. Confirm the retained review is still readable by ID after cleanup. Run `npm test -- tests/integration/cleanup.test.ts` and expect all cases to pass.
@@ -158,7 +158,9 @@ expect(review.actions.flatMap(action => action.findingIds).sort())
 
 ### Task 14. Delivery documentation
 
-- [ ] Create `README.md` and `docs/architecture/overview.md` covering §10. Include three Mermaid diagrams, actual time, assumptions, retention and possible AOF data loss, AI disclosure and honest coding-agent usage.
+- [ ] Update `THIRD_PARTY_NOTICES.md` against actual pinned versions and rule sources. Keep the README licensing summary current. Record the review outcome before distribution or production deployment.
+
+- [ ] Expand `README.md` and create `docs/architecture/overview.md` covering §10. Include three Mermaid diagrams, actual time, assumptions, retention and possible AOF data loss, AI disclosure and honest coding-agent usage.
 - [ ] Under `docs/decisions/` retain the existing `003-separate-api-and-worker.md` and create `001-modular-monolith.md`, `002-bullmq-and-redis.md`, `004-sse-over-polling.md`, `005-deterministic-review-with-ai-enrichment.md` and `006-job-level-retries.md`. Record context, alternatives, consequences and reconsideration triggers.
 - [ ] Before the README quick start, disclose the local single-user limit and link to ADR 003. Check the quick start in a clean checkout. Compare documented defaults to .env.example, verify diagram rendering and links and run `git diff --check`. Record unverified capabilities explicitly.
 - [ ] Commit as `docs: explain the product, operational limits and six decisions`.

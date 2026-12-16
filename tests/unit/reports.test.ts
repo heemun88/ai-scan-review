@@ -101,3 +101,16 @@ it.each([" ", "<tag>"])("rejects unsafe or blank fields %s", (value) => {
   ).toThrow();
   expect(() => parse(semgrep, { ...trivy, json: trivy.json.replace("widget", value) })).toThrow();
 });
+it("distinguishes colon-bearing paths from line and column delimiters", () => {
+  const results = [
+    { path: "a:3", start: { line: 1 } },
+    { path: "a", start: { line: 3, col: 1 } },
+  ].map((location) => ({ ...location, check_id: "rule", extra: { severity: "INFO" } }));
+  const observations = parse(
+    { ...semgrep, json: JSON.stringify({ results }) },
+    { ...trivy, json: '{"Results":[]}' },
+  );
+  expect(new Set(observations.map((o) => o.evidenceRef)).size).toBe(2);
+  expect(new Set(observations.map((o) => o.location)).size).toBe(2);
+  expect(normalizeFindings(observations)).toHaveLength(2);
+});

@@ -19,7 +19,10 @@ const schema = Type.Object({
 export function parseSemgrep(report: unknown, timestamp: string): Observation[] {
   if (!Value.Check(schema, report)) throw new Error("Invalid Semgrep report");
   return report.results.map(({ check_id: ruleId, path, start, extra }) => {
-    const location = [path, start.line, start.col].filter((value) => value !== undefined).join(":");
+    const encodedPath = path.split("/").map(encodeURIComponent).join("/");
+    const location = [encodedPath, start.line, start.col]
+      .filter((value) => value !== undefined)
+      .join(":");
     return {
       source: "semgrep",
       timestamp,
@@ -28,7 +31,7 @@ export function parseSemgrep(report: unknown, timestamp: string): Observation[] 
       originalSeverity: extra.severity,
       title: ruleId,
       description: `Semgrep reported a rule match at ${location}.`,
-      evidenceRef: `semgrep:${ruleId}:${location}`,
+      evidenceRef: `semgrep:${encodeURIComponent(ruleId)}:${encodedPath}:${start.line}:${start.col ?? ""}`,
     };
   });
 }

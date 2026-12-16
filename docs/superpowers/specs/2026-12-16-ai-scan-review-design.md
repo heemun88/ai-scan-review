@@ -127,6 +127,10 @@ AI failure never retries the entire job or hides a completed deterministic revie
 
 ## 8. Configuration and operation
 
+**Resource policy.** Define infrastructure defaults for worker CPU, memory and temporary storage in `docker-compose.yml`. Allow overrides through `WORKER_CPUS`, `WORKER_MEMORY_LIMIT` and `WORKER_TEMP_STORAGE_LIMIT`. Use a nonempty shell value first, then a nonempty project `.env` value, then the Compose default. These limits apply to the shared container as a whole. Choose numeric defaults during container validation and document any host-specific storage constraints.
+
+Keep application limits (concurrency, deadlines, repository and report sizes) in validated application configuration with local overrides in `.env`. Document both groups separately in `.env.example`. Pass only the required application settings to each process. Infrastructure variables are for Compose interpolation only.
+
 Provide .env.example, ignore .env and validate configuration at startup. Compose defaults support startup without an OpenAI key. Only the config module reads process.env. Proposed defaults follow.
 
 | Setting | Default |

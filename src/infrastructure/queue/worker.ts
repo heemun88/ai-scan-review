@@ -1,4 +1,4 @@
-import { UnrecoverableError, Worker } from "bullmq";
+import { type IRedisClient, UnrecoverableError, Worker } from "bullmq";
 import type { WorkerConfig } from "../../config/config.js";
 import type { LlmProvider } from "../../modules/ai/index.js";
 import {
@@ -11,6 +11,49 @@ import {
 import { connection, queueName } from "./connection.js";
 import type { ScanData } from "./queue.js";
 
+// BullMQ's updateData and updateProgress don't accept lock tokens. Keep the
+// Redis-specific hash fields and QueueEvents stream layout together here.
+const command = "writeOwnedScan";
+const registered = new WeakSet<IRedisClient>();
+const script = `
+if redis.call("GET", KEYS[2]) ~= ARGV[1] or redis.call("EXISTS", KEYS[1]) == 0 then
+  return 0
+end
+redis.call("HSET", KEYS[1], ARGV[3], ARGV[4])
+if ARGV[3] == "progress" then
+  local limit = redis.call("HGET", KEYS[4], "opts.maxLenEvents") or 10000
+  redis.call("XADD", KEYS[3], "MAXLEN", "~", limit, "*",
+    "event", "progress", "jobId", ARGV[2], "data", ARGV[4])
+end
+return 1
+`;
+
+async function writeOwned(
+  worker: Worker<ScanData, ScanResult>,
+  id: string,
+  token: string,
+  field: "data" | "progress",
+  value: object,
+) {
+  const redis = await worker.backend.client;
+  if (!registered.has(redis)) {
+    redis.defineCommand(command, { numberOfKeys: 4, lua: script });
+    registered.add(redis);
+  }
+  const key = worker.toKey(id);
+  const wrote = await redis.runCommand(command, [
+    key,
+    `${key}:lock`,
+    worker.toKey("events"),
+    worker.toKey("meta"),
+    token,
+    id,
+    field,
+    JSON.stringify(value),
+  ]);
+  if (wrote !== 1) throw new Error("Lost worker lock");
+}
+
 export function createScanWorker(
   config: WorkerConfig,
   input: ScanInput,
@@ -18,29 +61,28 @@ export function createScanWorker(
   timings?: { lockDuration: number; stalledInterval: number },
 ) {
   const lockDuration = timings?.lockDuration ?? 30000;
-  return new Worker<ScanData, ScanResult>(
+  const worker: Worker<ScanData, ScanResult> = new Worker<ScanData, ScanResult>(
     queueName,
     async (job, token) => {
-      if (!job.id || !token) throw new UnrecoverableError("SCAN_FAILED");
-      async function checkLock() {
-        if (!token || !(await job.extendLock(token, lockDuration)))
-          throw new Error("Lost worker lock");
-      }
+      const id = job.id;
+      if (!id || !token) throw new UnrecoverableError("SCAN_FAILED");
       try {
         return await processScan(
           config,
           {
-            scanId: job.id,
+            scanId: id,
             repository: job.data.repository,
             commitSha: job.data.commitSha,
             attempt: job.attemptsStarted,
-            async pin(commitSha) {
-              await checkLock();
-              await job.updateData({ repository: job.data.repository, commitSha });
+            pin: async (commitSha) => {
+              const data = { repository: job.data.repository, commitSha };
+              await writeOwned(worker, id, token, "data", data);
+              job.data = data;
             },
-            async progress(value) {
-              await checkLock();
-              await job.updateProgress(value);
+            progress: async (value) => {
+              await writeOwned(worker, id, token, "progress", value);
+              job.progress = value;
+              worker.emit("progress", job, value);
             },
           },
           input,
@@ -74,4 +116,5 @@ export function createScanWorker(
       stalledInterval: timings?.stalledInterval ?? 30000,
     },
   );
+  return worker;
 }

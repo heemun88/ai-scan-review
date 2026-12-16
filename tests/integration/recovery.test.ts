@@ -1,8 +1,9 @@
 import { type ChildProcess, fork } from "node:child_process";
 import { once } from "node:events";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { RedisScanQueue } from "../../src/infrastructure/queue/queue.js";
-import { sha } from "../fixtures/input.js";
+import { createScanWorker } from "../../src/infrastructure/queue/worker.js";
+import { pair, sha } from "../fixtures/input.js";
 import { useRedis, waitForStatus } from "./redis.js";
 
 const config = useRedis();
@@ -42,3 +43,55 @@ it("recovers a stalled attempt with no ordinary retries and preserves the origin
     await queue.close();
   }
 }, 30000);
+
+it.each(["data", "progress"] as const)(
+  "rejects a stale %s write if ownership changes just before Redis executes it",
+  async (field) => {
+    const settings = config();
+    const queue = new RedisScanQueue(settings);
+    const worker = createScanWorker(settings, {
+      resolve: async () => sha,
+      reports: async (context) => pair(context),
+    });
+    try {
+      const redis = await worker.backend.client;
+      const run = redis.runCommand.bind(redis);
+      const payload = field === "data" ? '"commitSha"' : '"stage":"Scanning"';
+      let attempted = false;
+      // Simulate a handoff after any preflight check, immediately before dispatch.
+      redis.runCommand = async (name, args) => {
+        if (attempted || !String(args.at(-1)).includes(payload)) return run(name, args);
+        attempted = true;
+        const key = args[0];
+        const lock = `${key}:lock`;
+        const token = await redis.get(lock);
+        if (!token) throw new Error("Missing test lock");
+        await redis.set(lock, "replacement", { PX: 30000 });
+        try {
+          return await run(name, args);
+        } finally {
+          // Allow the real worker to finish the test job and drain normally.
+          await redis.set(lock, token, { PX: 30000 });
+        }
+      };
+      const { id } = await queue.submit("test/handoff");
+      const result = await vi.waitUntil(
+        async () => {
+          const snapshot = await queue.get(id);
+          return snapshot?.status === "FAILED" || snapshot?.status === "COMPLETED"
+            ? snapshot
+            : undefined;
+        },
+        { timeout: 4000 },
+      );
+      expect(attempted).toBe(true);
+      if (field === "data") expect(result.commitSha).toBeUndefined();
+      else expect(result.stage).toBe("Preparing");
+      expect(result.status).toBe("FAILED");
+    } finally {
+      await worker.close();
+      await queue.close();
+    }
+  },
+  10000,
+);

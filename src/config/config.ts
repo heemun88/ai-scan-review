@@ -29,6 +29,18 @@ function api(env: Environment) {
   return { ...common(env), port: settings(env).integer("PORT", 3000, 65535) };
 }
 
+function download(env: Environment) {
+  const { integer } = settings(env);
+  return {
+    scanTimeoutSeconds: integer("SCAN_TIMEOUT_SECONDS", 300, Math.floor(maxTimerMs / 1000)),
+    maxRepositorySizeMb: integer(
+      "MAX_REPOSITORY_SIZE_MB",
+      100,
+      Math.floor(Number.MAX_SAFE_INTEGER / 1048576),
+    ),
+  };
+}
+
 function worker(env: Environment) {
   const { integer, choice } = settings(env);
   const aiModel = (env.AI_MODEL ?? "gpt-4.1-mini").trim();
@@ -36,12 +48,7 @@ function worker(env: Environment) {
   return {
     ...common(env),
     workerConcurrency: integer("WORKER_CONCURRENCY", 2),
-    scanTimeoutSeconds: integer("SCAN_TIMEOUT_SECONDS", 300, Math.floor(maxTimerMs / 1000)),
-    maxRepositorySizeMb: integer(
-      "MAX_REPOSITORY_SIZE_MB",
-      100,
-      Math.floor(Number.MAX_SAFE_INTEGER / 1048576),
-    ),
+    ...download(env),
     maxReportBytes: integer("MAX_REPORT_BYTES", 2097152),
     aiEnabled: choice("AI_ENABLED", "true", ["true", "false"]) === "true",
     aiProvider: choice("AI_PROVIDER", "openai", ["openai"]),
@@ -53,7 +60,7 @@ function worker(env: Environment) {
 
 export type ApiConfig = ReturnType<typeof api>;
 export type WorkerConfig = ReturnType<typeof worker>;
-const parsers = { api, worker };
+const parsers = { api, worker, download };
 type Role = keyof typeof parsers;
 
 export function parseConfig<R extends Role>(

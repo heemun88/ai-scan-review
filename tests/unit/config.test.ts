@@ -65,3 +65,25 @@ describe("configuration", () => {
     expect(() => parseConfig({ [key]: value }, "worker")).toThrow(key);
   });
 });
+
+it("loads only download limits independently of worker settings", () => {
+  expect(
+    parseConfig(
+      {
+        REDIS_URL: "invalid",
+        AI_MODEL: "",
+        WORKER_CONCURRENCY: "0",
+        MAX_REPOSITORY_SIZE_MB: "4",
+        SCAN_TIMEOUT_SECONDS: "7",
+      },
+      "download",
+    ),
+  ).toEqual({ maxRepositorySizeMb: 4, scanTimeoutSeconds: 7 });
+  expect(parseConfig({}, "download")).toEqual({
+    maxRepositorySizeMb: 100,
+    scanTimeoutSeconds: 300,
+  });
+  expect(() => parseConfig({ SCAN_TIMEOUT_SECONDS: "0" }, "download")).toThrow(
+    "SCAN_TIMEOUT_SECONDS",
+  );
+});

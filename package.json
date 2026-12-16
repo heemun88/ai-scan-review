@@ -11,7 +11,7 @@
     "typecheck": "tsc --noEmit",
     "lint": "biome check .",
     "test": "vitest run",
-    "download": "tsx src/download.ts"
+    "download": "node --env-file-if-exists=.env --import tsx src/download.ts"
   },
   "dependencies": {
     "@fastify/rate-limit": "^11.3.0",

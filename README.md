@@ -34,7 +34,7 @@ npm run download -- https://github.com/owner/repo
 
 This standalone command prints JSON with the default branch commit `sha` and the local `path` to `source.tar.gz`. It uses public GitHub requests without credentials. It verifies gzip integrity without extracting, executing or scanning files. The API and worker do not use this archive.
 
-The command reads shell environment variables. `MAX_REPOSITORY_SIZE_MB` (default 100 MiB) limits both downloaded and expanded bytes. `SCAN_TIMEOUT_SECONDS` (default 300) covers the whole operation. Failed downloads remove partial files. When finished, delete the printed file and its containing `github-download-*` directory.
+The command uses exported shell variables first, then values from an optional `.env` in the project root, then defaults. `MAX_REPOSITORY_SIZE_MB` (default 100 MiB) limits both downloaded and expanded bytes. `SCAN_TIMEOUT_SECONDS` (default 300) covers the whole operation. Failed downloads remove partial files. When finished, delete the printed file and its containing `github-download-*` directory.
 
 ### Start the local stack
 

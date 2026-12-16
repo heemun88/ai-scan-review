@@ -41,9 +41,9 @@ const empty = {
     ...buildReview([]),
     analysis: { mode: "DETERMINISTIC", reason: "disabled" },
     metadata: {
-      origin: "synthetic",
+      origin: "Mock scan · sample data",
       reviewedAt: createdAt,
-      versions: { semgrep: "1", trivy: "2" },
+      versions: { semgrep: "simulated", trivy: "simulated" },
       timestamps: { semgrep: createdAt, trivy: createdAt },
     },
   },
@@ -96,14 +96,20 @@ it("serves the same shell on refresh and publishes the local assets", async () =
   }
 });
 
-it("explains download only before submission and opens the accepted job after a service error", async () => {
+it("explains simulation before submission and opens the accepted job after a service error", async () => {
   request
     .mockResolvedValueOnce(Response.json({ detail: "Queue unavailable" }, { status: 503 }))
     .mockResolvedValueOnce(Response.json({ id }, { status: 202 }))
-    .mockResolvedValueOnce(Response.json({ ...download, status: "QUEUED", attempt: 0 }));
+    .mockResolvedValueOnce(
+      Response.json({ ...active, status: "QUEUED", attempt: 0, completedStages: 0 }),
+    );
   await load("/");
-  expect(get("#home").textContent).toContain("Download only");
-  expect(get("#home").textContent).toContain("No security scan");
+  expect(document.querySelectorAll("form")).toHaveLength(1);
+  expect(document.querySelector("#demo")).toBeNull();
+  expect(get("#home").textContent).toContain("Simulated scan");
+  expect(get("#home").textContent).toContain("default branch");
+  expect(get("#home").textContent).toContain("same synthetic findings");
+  expect(get("#home").textContent).toContain("No code is analyzed");
   expect(get("#home").textContent).toContain("OpenAI");
   const repositoryUrl = "https://github.com/example/repo";
   (get("input") as HTMLInputElement).value = repositoryUrl;
@@ -117,12 +123,13 @@ it("explains download only before submission and opens the accepted job after a 
     expect.objectContaining({ method: "POST", body: JSON.stringify({ repositoryUrl }) }),
   );
   expect(location.pathname).toBe(path);
-  expect(get("#content").textContent).toContain("Download queued");
-  expect(get("#content").textContent).not.toMatch(/Attempt 0|Semgrep|Trivy|stages/);
+  expect(get("#content").textContent).toContain("Queued");
+  expect(get("#content").textContent).not.toContain("Attempt 0");
+  expect(get(".notice").textContent).toContain("Simulated scan");
   expect(streams[0]?.url).toBe(`/api${path}/events`);
 });
 
-it("keeps the synthetic review preview distinct from the download form", async () => {
+it("keeps the developer preview distinct from the GitHub lookup", async () => {
   await load("/", true);
   expect(get("#home").textContent).toContain("Synthetic preview");
   expect(get("#home").textContent).toContain("Semgrep and Trivy");
@@ -130,44 +137,44 @@ it("keeps the synthetic review preview distinct from the download form", async (
   expect(document.querySelector("#demo")).toBeNull();
 });
 
-it.each(["demo-markers", "demo-clean"])(
-  "runs %s independently of GitHub and streams the review",
-  async (fixture) => {
-    const repository = `synthetic:${fixture}`;
-    request
-      .mockResolvedValueOnce(Response.json({ detail: "Demo unavailable" }, { status: 503 }))
-      .mockResolvedValueOnce(Response.json({ id }, { status: 202 }))
-      .mockResolvedValueOnce(Response.json({ ...active, repository }));
-    await load("/");
-    expect(get("#demo").textContent).toContain("toy markers only");
-    (get("#repository") as HTMLInputElement).value = "invalid";
-    (get("#fixture") as HTMLSelectElement).value = fixture;
-    get("#demo button").click();
-    expect((get("#download button") as HTMLButtonElement).disabled).toBe(true);
-    await vi.advanceTimersByTimeAsync(0);
-    expect(get("#demo-error").textContent).toBe("Demo unavailable");
-    expect(get("#error").textContent).toBe("");
-    get("#demo button").click();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(request).toHaveBeenNthCalledWith(
-      2,
-      "/api/demos",
-      expect.objectContaining({ method: "POST", body: JSON.stringify({ fixture }) }),
-    );
-    expect(location.pathname).toBe(path);
-    expect(get("#repo").textContent).toBe(repository);
-    expect(get("#content").textContent).toContain("Synthetic verification");
-    const stream = streams[0] as Stream;
-    expect(stream.url).toBe(`/api${path}/events`);
-    stream.onmessage?.({
-      data: JSON.stringify({ ...empty, repository, commitSha: receipt.commitSha }),
-    });
-    expect(stream.close).toHaveBeenCalledOnce();
-    expect(get("#content").textContent).toContain("toy markers");
-    expect(get(".metadata dt").textContent).toBe("Fixture fingerprint");
-    expect(get(".metadata dd").textContent).toBe(receipt.commitSha);
-  },
-);
+it("retains the simulation notice from progress through the prioritized rules-based review", async () => {
+  request.mockResolvedValueOnce(Response.json(active));
+  await load();
+  expect(get(".notice").textContent).toContain("No code is analyzed");
+  expect(get("[aria-current]").textContent).toContain("Simulating scan");
+  const review = buildReview(
+    ["Low", "Critical"].map((level) => ({
+      source: "trivy" as const,
+      title: `${level} example`,
+      description: `${level} risk`,
+      remediation: `Update ${level} dependency`,
+      ruleId: level,
+      location: "example.lock",
+      originalSeverity: level,
+      evidenceRef: level,
+      timestamp: createdAt,
+    })),
+  );
+  const stream = streams[0] as Stream;
+  stream.onmessage?.({
+    data: JSON.stringify({
+      ...empty,
+      commitSha: receipt.commitSha,
+      result: { ...empty.result, ...review },
+    }),
+  });
+  expect(stream.close).toHaveBeenCalledOnce();
+  expect(get(".notice").textContent).toContain("same synthetic findings");
+  expect(get(".notice").textContent).toContain("No code is analyzed");
+  expect(get(".priority").textContent).toContain("Critical example");
+  expect(get(".priority").textContent).toContain("Critical risk");
+  expect(get(".priority").textContent).toContain("Update Critical dependency");
+  expect(get("#actions summary").textContent).toContain("Critical example");
+  expect(get("#findings summary").textContent).toContain("Critical example");
+  expect(get(".metadata dt").textContent).toBe("Default branch SHA");
+  expect(get(".metadata dd").textContent).toBe(receipt.commitSha);
+  expect(get(".metadata").textContent).toContain("simulated");
+});
 
 it("tracks download retries and closes the stream with a receipt", async () => {
   request.mockResolvedValueOnce(Response.json(download));
@@ -233,8 +240,8 @@ it("restores progress, counts down retries and closes on failure", async () => {
   await load();
   expect(get("main").textContent).toContain("1 of 4");
   expect([...document.querySelectorAll("#content code")].map((node) => node.textContent)).toEqual([
-    "Semgrep · RUNNING",
-    "Trivy · RUNNING",
+    "Simulated Semgrep · RUNNING",
+    "Simulated Trivy · RUNNING",
   ]);
   const stream = streams[0] as Stream;
   stream.onmessage?.({
@@ -268,7 +275,7 @@ it("resyncs through REST on disconnect and stops on expiry", async () => {
 it("distinguishes an empty review from a failed scan", async () => {
   request.mockResolvedValueOnce(Response.json(empty));
   await load();
-  expect(get("main").textContent).toContain("No findings reported by these checks.");
+  expect(get("main").textContent).toContain("No findings in this report.");
   expect(streams).toHaveLength(0);
 });
 it("links actions to evidence, keeps totals stable and treats AI and report text as plain text", async () => {

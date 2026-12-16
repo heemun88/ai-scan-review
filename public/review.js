@@ -40,7 +40,15 @@ const reasons = {
 };
 
 export function renderReview(root, { repository, commitSha, result }) {
-  const { analysis, metadata, findings, counts } = result;
+  const { analysis, metadata, findings, counts, actions } = result;
+  const preview = document.body.hasAttribute("data-preview");
+  const mock = metadata.origin.startsWith("Mock scan");
+  const byId = new Map(findings.map((finding) => [finding.id, finding]));
+  const targets = actions.map((action) =>
+    action.findingIds
+      .map((id) => byId.get(id))
+      .find((finding) => finding.severity === action.severity),
+  );
   const ai = analysis.mode === "AI_ENRICHED";
   const overview = element("section", "", "card");
   const totals = element("div");
@@ -51,15 +59,25 @@ export function renderReview(root, { repository, commitSha, result }) {
     totals.append(cell);
   }
   overview.append(
-    element("div", "Scan complete", "eyebrow"),
+    element("div", mock || preview ? "Sample review complete" : "Review complete", "eyebrow"),
     element(
       "h2",
       findings.length
         ? `Highest severity · ${result.highestSeverity}`
-        : "No findings reported by these checks.",
+        : "No findings in this report.",
     ),
   );
-  if (findings.length) overview.append(element("p", result.summary), totals);
+  if (findings.length) {
+    const first = actions[0];
+    const risk = targets[0];
+    const priority = element("div", "", `priority ${first.severity}`);
+    priority.append(
+      element("b", `Top priority · ${risk.title}`),
+      element("p", risk.description),
+      element("p", `First step · ${first.remediation}`),
+    );
+    overview.append(element("p", result.summary), priority, totals);
+  }
   overview.append(
     element(
       "p",
@@ -71,11 +89,12 @@ export function renderReview(root, { repository, commitSha, result }) {
   );
   if (ai) overview.append(element("p", `AI summary · ${analysis.summary}`));
   root.append(overview);
-  if (findings.length) renderEvidence(root, result);
+  if (findings.length) renderEvidence(root, result, targets);
+  const revisionLabel = preview ? "Sample commit" : mock ? "Default branch SHA" : "Commit";
   const info = details("Review details", {
     ...(repository.startsWith("synthetic:")
       ? { "Fixture fingerprint": commitSha || "Not recorded" }
-      : { Commit: commitSha || "Commit was not recorded" }),
+      : { [revisionLabel]: commitSha || "Commit was not recorded" }),
     Origin: metadata.origin,
     Reviewed: date(metadata.reviewedAt),
     Analysis: analysis.mode,
@@ -88,7 +107,11 @@ export function renderReview(root, { repository, commitSha, result }) {
   root.append(info);
 }
 
-function renderEvidence(root, { analysis, findings, actions, counts }) {
+function renderEvidence(root, { analysis, findings, actions, counts }, targets) {
+  const levels = Object.keys(counts);
+  const ranked = [...findings].sort(
+    (a, b) => levels.indexOf(a.severity) - levels.indexOf(b.severity),
+  );
   const section = element("section");
   section.id = "actions";
   section.append(element("h2", `Recommended actions (${actions.length})`));
@@ -99,7 +122,7 @@ function renderEvidence(root, { analysis, findings, actions, counts }) {
   search.type = "search";
   search.placeholder = "Search findings";
   search.setAttribute("aria-label", search.placeholder);
-  const severity = selector("All severities", Object.keys(counts));
+  const severity = selector("All severities", levels);
   const source = selector("All sources", ["semgrep", "trivy"]);
   const clear = element("button", "Clear filters", "secondary");
   clear.id = "clear";
@@ -114,7 +137,7 @@ function renderEvidence(root, { analysis, findings, actions, counts }) {
   }
   function filter() {
     const query = search.value.trim().toLowerCase();
-    const matches = findings.filter(
+    const matches = ranked.filter(
       (f) =>
         (!linked || linked.has(f.id)) &&
         (!severity.value || severity.value === f.severity) &&
@@ -156,12 +179,13 @@ function renderEvidence(root, { analysis, findings, actions, counts }) {
     search.focus();
   };
   filters.append(search, severity, source, clear);
-  const byId = new Map(findings.map((f) => [f.id, f]));
   for (const [index, action] of actions.entries()) {
-    const target = byId.get(action.findingIds[0]);
+    const target = targets[index];
     const row = element("details");
     const summary = element("summary");
-    summary.append(badge(action.severity), element("span", action.remediation));
+    const title = element("span", action.remediation);
+    title.append(element("code", target.title));
+    summary.append(badge(action.severity), title);
     const button = element("button", "View evidence", "secondary");
     button.onclick = () => {
       reset();

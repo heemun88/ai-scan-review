@@ -139,24 +139,6 @@ form.card {
     0 16px 40px #2724680b,
     0 2px 6px #27246806;
 }
-:where([data-preview]) #demo {
-  display: none;
-}
-#demo {
-  padding-block: 24px;
-  box-shadow: none;
-}
-#demo p {
-  font-size: 0.92rem;
-}
-:where(#demo) .entry,
-#demo-error:not(:empty) {
-  margin-top: 16px;
-}
-#fixture {
-  flex: 1;
-  height: 54px;
-}
 label {
   font-weight: 600;
   display: block;
@@ -284,9 +266,36 @@ h2:focus {
 .card h2 {
   margin: 12px 0;
 }
-.demo-note {
-  margin-bottom: 16px;
-  font-size: 0.92rem;
+.notice {
+  position: sticky;
+  top: 8px;
+  z-index: 1;
+  display: flex;
+  align-items: baseline;
+  gap: 6px 16px;
+  margin-bottom: 18px;
+  padding: 14px 20px;
+  background: #eeedff;
+  color: #39357a;
+  border: 1px solid #d5d3fa;
+  border-radius: 12px;
+  font-size: 0.9rem;
+}
+.notice b {
+  white-space: nowrap;
+}
+#content :focus {
+  scroll-margin-top: 110px;
+}
+.priority {
+  margin-top: 16px;
+  padding: 16px 18px;
+  border-left: 3px solid var(--tone);
+  background: color-mix(in srgb, var(--tone) 5%, white);
+  border-radius: 4px 10px 10px 4px;
+}
+.priority p {
+  margin-top: 4px;
 }
 #content > p {
   margin-top: 14px;
@@ -332,6 +341,10 @@ dd {
 code {
   display: block;
   white-space: pre-wrap;
+}
+#actions summary code {
+  margin-top: 4px;
+  font-weight: 400;
 }
 #counts {
   display: grid;
@@ -445,6 +458,14 @@ dd {
   }
   nav {
     padding: 16px 18px;
+  }
+  .notice {
+    flex-direction: column;
+    padding: 10px 14px;
+    font-size: 0.84rem;
+  }
+  #content :focus {
+    scroll-margin-top: 155px;
   }
   .art {
     display: none;

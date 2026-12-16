@@ -2,40 +2,37 @@ import { element, renderReview } from "./review.js";
 
 const byId = (id) => document.getElementById(id);
 const content = byId("content");
-const stages = ["Preparing", "Scanning", "Analyzing findings", "Generating review"];
+const preview = document.body.hasAttribute("data-preview");
+const stages = {
+  Preparing: preview ? "Preparing preview" : "Looking up commit",
+  Scanning: "Simulating scan",
+  "Analyzing findings": "Ranking sample risks",
+  "Generating review": "Generating review",
+};
 let clock;
 
-if (document.body.hasAttribute("data-preview")) {
-  byId("demo").remove();
+if (preview) {
   document.querySelector(".intro .eyebrow").textContent = "Synthetic preview";
-  document.querySelector(".intro h1").textContent = "Explore a sample review";
   document.querySelector(".intro p").textContent =
     "Explore sample Semgrep and Trivy findings and the actions linked to them.";
   byId("hint").textContent = "Use the example URL in the banner above.";
   document.querySelector("aside div").textContent =
     "This preview uses synthetic reports. It makes no requests to GitHub or OpenAI.";
-} else {
-  byId("demo").addEventListener("submit", (event) => {
-    event.preventDefault();
-    start("/api/demos", { fixture: byId("fixture").value }, byId("demo-error"));
-  });
 }
 
-byId("download").addEventListener("submit", (event) => {
+byId("start").addEventListener("submit", async (event) => {
   event.preventDefault();
-  start("/api/scans", { repositoryUrl: byId("repository").value.trim() }, byId("error"));
-});
-
-async function start(url, payload, error) {
-  if (document.querySelector("#home button:disabled")) return;
-  const buttons = document.querySelectorAll("#home button");
-  for (const button of buttons) button.disabled = true;
-  for (const alert of document.querySelectorAll("#home [role=alert]")) alert.textContent = "";
+  const button = byId("start").querySelector("button");
+  if (button.disabled) return;
+  button.disabled = true;
+  const error = byId("error");
+  error.textContent = "";
+  const repositoryUrl = byId("repository").value.trim();
   try {
-    const response = await fetch(url, {
+    const response = await fetch("/api/scans", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
+      body: JSON.stringify({ repositoryUrl }),
     });
     const body = await response.json();
     if (!response.ok) {
@@ -47,9 +44,9 @@ async function start(url, payload, error) {
   } catch {
     error.textContent = "Unable to reach the scan service. Try again later.";
   } finally {
-    for (const button of buttons) button.disabled = false;
+    button.disabled = false;
   }
-}
+});
 
 function announce(message) {
   if (byId("status").textContent !== message) byId("status").textContent = message;
@@ -92,21 +89,21 @@ function progress(scan) {
       ? "Queued"
       : scan.status === "RETRYING"
         ? "Waiting to retry"
-        : scan.stage;
+        : stages[scan.stage];
   announce(`${title}. ${scan.completedStages} of 4 stages complete.`);
   const steps = element("ol");
-  for (const [index, stage] of stages.entries()) {
+  for (const [index, stage] of Object.keys(stages).entries()) {
     const done = index < scan.completedStages;
     const current = scan.status === "RUNNING" && stage === scan.stage;
     const step = element("li", "", done ? "done" : current ? "current" : "");
     if (current) step.setAttribute("aria-current", "step");
-    step.append(element("span", done ? "✓" : String(index + 1)), stage);
+    step.append(element("span", done ? "✓" : String(index + 1)), stages[stage]);
     steps.append(step);
   }
   const sources = element("div", "", "sources");
   sources.append(
-    element("code", `Semgrep · ${scan.sources.semgrep}`),
-    element("code", `Trivy · ${scan.sources.trivy}`),
+    element("code", `Simulated Semgrep · ${scan.sources.semgrep}`),
+    element("code", `Simulated Trivy · ${scan.sources.trivy}`),
   );
   panel.append(
     element("div", `${scan.completedStages} of 4 stages complete`, "eyebrow"),
@@ -150,12 +147,23 @@ function render(scan) {
   content.replaceChildren();
   if (scan.repository.startsWith("synthetic:")) {
     content.append(
+      element("p", "Archived sample · This review covers a built-in repository.", "notice"),
+    );
+  } else if (
+    scan.mode !== "download" &&
+    (preview || scan.status !== "COMPLETED" || scan.result.metadata.origin.startsWith("Mock scan"))
+  ) {
+    const notice = element("div", "", "notice");
+    notice.append(
+      element("b", "Simulated scan"),
       element(
-        "p",
-        "Synthetic verification · Semgrep and Trivy check only toy markers in this built-in repository.",
-        "demo-note",
+        "span",
+        preview
+          ? "Synthetic preview. No GitHub lookup or code analysis."
+          : "Only the GitHub commit is looked up. Every repository gets the same synthetic findings. No code is analyzed.",
       ),
     );
+    content.append(notice);
   }
   if (scan.status === "DOWNLOADED") {
     downloadReceipt(scan);

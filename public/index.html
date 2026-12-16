@@ -26,9 +26,9 @@
     <section id="home">
       <div class="intro">
         <div>
-          <div class="eyebrow">Download only</div>
-          <h1>Download a repository</h1>
-          <p>Start Scan queues a temporary download of the default branch. You’ll see the commit and archive size.</p>
+          <div class="eyebrow">Simulated scan</div>
+          <h1>Explore a sample report</h1>
+          <p>We look up the latest commit on the default branch of a public GitHub repository. Every repository gets the same synthetic findings. No code is analyzed.</p>
         </div>
         <svg class="art" viewBox="0 0 280 210" aria-hidden="true">
           <defs>
@@ -51,7 +51,7 @@
           <path d="M52 24v18m-9-9h18m157 125v14m-7-7h14" stroke="#6559eb" stroke-width="2.5"/>
         </svg>
       </div>
-      <form id="download" class="card">
+      <form id="start" class="card">
         <label for="repository">GitHub repository URL</label>
         <div class="entry">
           <div class="url">
@@ -61,26 +61,12 @@
           <button type="submit">Start Scan<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 10h14m-6-6 6 6-6 6"/></svg></button>
         </div>
         <p id="error" role="alert"></p>
-        <p id="hint">Only submit public repositories you have permission to review. The worker deletes the archive after verification.</p>
+        <p id="hint">Only submit public repositories you have permission to review.</p>
       </form>
       <aside>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 8 3v6q0 7-8 11-8-4-8-11V5zM9 12l2 2 4-5"/></svg>
-        <div>No security scan runs for a GitHub URL. Downloads generate no report and send nothing to OpenAI.</div>
+        <div>See risks ranked by severity and follow each recommended action to its sample evidence. If AI notes are enabled, OpenAI receives summary counts and selected finding references.</div>
       </aside>
-      <form class="card" id="demo">
-        <div class="eyebrow">Synthetic verification</div>
-        <h2>Try a built-in repository</h2>
-        <p id="demo-hint">Run real Semgrep and Trivy checks for toy markers only. The demo uses synthetic files and never contacts GitHub. If enabled and configured, OpenAI receives summary counts and selected finding references.</p>
-        <div class="entry">
-          <label class="sr" for="fixture">Synthetic repository</label>
-          <select id="fixture" aria-describedby="demo-hint demo-error">
-            <option value="demo-markers">demo-markers · With markers</option>
-            <option value="demo-clean">demo-clean · No markers</option>
-          </select>
-          <button type="submit" class="secondary">Run demo</button>
-        </div>
-        <p id="demo-error" class="warning" role="alert"></p>
-      </form>
     </section>
     <section id="scan" hidden>
       <a class="back" href="/">← New Scan</a>

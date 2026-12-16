@@ -39,9 +39,9 @@ A successful empty report says “No findings reported by these checks.” It ne
 
 ## 3. Runtime and ownership
 
-**Decision · Embedded.** The application owns the environment in which Semgrep and Trivy run. Users need no repository CI setup, external scanning service or report upload. This decision leaves the process and isolation boundary open.
+**Decision · Embedded.** The application owns the environment in which Semgrep and Trivy run. Users need no repository CI setup, external scanning service or report upload.
 
-**Open question 1 · Isolation.** What boundary protects service credentials, other jobs and the host from untrusted repository contents? Evaluate the existing shared worker container against a separate environment per attempt. Account for the worker’s Redis access and optional OpenAI key.
+**Decision · Shared worker container.** The local single-user MVP separates API and worker containers. Jobs share the worker environment without per-job security isolation. See [ADR 003](../../decisions/003-separate-api-and-worker.md) for residual risks and conditions for revisiting this choice.
 
 One npm project uses a supported Node.js LTS release and strict TypeScript. Build two Docker images from one multi-stage Dockerfile. Run separate API and worker processes with Redis as the only shared state service. The browser talks only to the API.
 

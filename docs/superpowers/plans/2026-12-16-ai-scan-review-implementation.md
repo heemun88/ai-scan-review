@@ -81,7 +81,7 @@ expect(review.actions.flatMap(action => action.findingIds).sort())
 
 ## Gate A. Required integration dependency
 
-**Selected model · Embedded.** Scanning belongs to application-managed infrastructure. The first open design decision is isolation of untrusted inputs. Keep resource budgets, tool versions, cleanup after crashes and licensing as subsequent decisions. The execution dependency remains open.
+**Selected model · Embedded.** Scanning belongs to application-managed infrastructure. The local MVP uses one shared worker container under [ADR 003](../../decisions/003-separate-api-and-worker.md). Jobs have no separate security boundary. Keep resource budgets, tool versions, cleanup after crashes and licensing as subsequent decisions. The execution dependency remains open.
 
 - [ ] Record the availability of the real fresh-scan capability separately from parser compatibility. Until available, report `SCAN_UNAVAILABLE` as HTTP 503 on production submission before enqueueing. Keep existing status reads accessible. Tests may inject an isolated data double.
 - [ ] Keep §1 lifetime checks open for real source and raw report cleanup after success, timeout, failure and worker loss. Unit tests for synthetic data cannot close this gate. Tasks below can proceed independently using test-only dependencies.
@@ -156,8 +156,8 @@ expect(review.actions.flatMap(action => action.findingIds).sort())
 ### Task 14. Delivery documentation
 
 - [ ] Create `README.md` and `docs/architecture/overview.md` covering §10. Include three Mermaid diagrams, actual time, assumptions, retention and possible AOF data loss, AI disclosure and honest coding-agent usage.
-- [ ] Under `docs/decisions/` create `001-modular-monolith.md`, `002-bullmq-and-redis.md`, `003-separate-api-and-worker.md`, `004-sse-over-polling.md`, `005-deterministic-review-with-ai-enrichment.md` and `006-job-level-retries.md`. Record context, alternatives, consequences and reconsideration triggers.
-- [ ] Check the quick start in a clean checkout. Compare documented defaults to .env.example, verify diagram rendering and links and run `git diff --check`. Record unverified capabilities explicitly.
+- [ ] Under `docs/decisions/` retain the existing `003-separate-api-and-worker.md` and create `001-modular-monolith.md`, `002-bullmq-and-redis.md`, `004-sse-over-polling.md`, `005-deterministic-review-with-ai-enrichment.md` and `006-job-level-retries.md`. Record context, alternatives, consequences and reconsideration triggers.
+- [ ] Before the README quick start, disclose the local single-user limit and link to ADR 003. Check the quick start in a clean checkout. Compare documented defaults to .env.example, verify diagram rendering and links and run `git diff --check`. Record unverified capabilities explicitly.
 - [ ] Commit as `docs: explain the product, operational limits and six decisions`.
 
 ## Gate B. Product acceptance record

@@ -1,0 +1,10 @@
+**
+!package.json
+!package-lock.json
+!tsconfig*.json
+!src/
+!src/**/*.ts
+!public/
+!public/*.js
+!public/*.html
+!public/*.css

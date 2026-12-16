@@ -1,0 +1,67 @@
+x-common: &common
+  LOG_LEVEL: ${LOG_LEVEL:-info}
+  REDIS_URL: ${REDIS_URL:-redis://redis:6379}
+  SCAN_MAX_RETRIES: ${SCAN_MAX_RETRIES:-2}
+  SCAN_BACKOFF_DELAY_MS: ${SCAN_BACKOFF_DELAY_MS:-2000}
+  SCAN_RETENTION_SECONDS: ${SCAN_RETENTION_SECONDS:-86400}
+  SCAN_MAX_COMPLETED_JOBS: ${SCAN_MAX_COMPLETED_JOBS:-1000}
+  SCAN_MAX_FAILED_JOBS: ${SCAN_MAX_FAILED_JOBS:-200}
+
+services:
+  redis:
+    image: redis:7-alpine
+    command:
+      [redis-server, --appendonly, "yes", --appendfsync, everysec, --maxmemory-policy, noeviction]
+    volumes: [redis-data:/data]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  api:
+    build: { context: ., target: api }
+    environment:
+      <<: *common
+      PORT: ${PORT:-3000}
+    ports: ["127.0.0.1:${PORT:-3000}:${PORT:-3000}"]
+    depends_on:
+      redis: { condition: service_healthy }
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:'+process.env.PORT+'/health').then(r=>process.exit(r.ok?0:1))",
+        ]
+      interval: 5s
+      timeout: 4s
+      retries: 5
+
+  worker:
+    build: { context: ., target: worker }
+    depends_on:
+      redis: { condition: service_healthy }
+    cpus: "${WORKER_CPUS:-2}"
+    mem_limit: "${WORKER_MEMORY_LIMIT:-1g}"
+    tmpfs:
+      - /tmp:size=${WORKER_TEMP_STORAGE_LIMIT:-256m},mode=1777
+    environment:
+      <<: *common
+      WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-2}
+      SCAN_TIMEOUT_SECONDS: ${SCAN_TIMEOUT_SECONDS:-300}
+      MAX_REPOSITORY_SIZE_MB: ${MAX_REPOSITORY_SIZE_MB:-100}
+      MAX_REPORT_BYTES: ${MAX_REPORT_BYTES:-2097152}
+      AI_ENABLED: ${AI_ENABLED:-true}
+      AI_PROVIDER: ${AI_PROVIDER:-openai}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      AI_MODEL: ${AI_MODEL:-gpt-4.1-mini}
+      AI_TIMEOUT_MS: ${AI_TIMEOUT_MS:-30000}
+    healthcheck:
+      test: ["CMD", "node", "dist/worker.js", "--healthcheck"]
+      interval: 10s
+      timeout: 4s
+      retries: 5
+volumes:
+  redis-data:

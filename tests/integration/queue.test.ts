@@ -61,6 +61,7 @@ it("enforces separate count caps and lazy age cleanup", async () => {
     SCAN_RETENTION_SECONDS: "2",
     SCAN_MAX_COMPLETED_JOBS: "1",
     SCAN_MAX_FAILED_JOBS: "2",
+    REDIS_URL: `${config().redisUrl}/1`,
   });
   const queue = new RedisScanQueue(settings);
   const worker = new Worker(

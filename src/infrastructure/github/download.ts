@@ -6,6 +6,7 @@ import { Readable, Transform, Writable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { ReadableStream } from "node:stream/web";
 import { createGunzip } from "node:zlib";
+import { maxTimerMs } from "../../config/config.schema.js";
 import { canonicalRepository } from "../../modules/scans/repository-url.js";
 
 interface DownloadOptions {
@@ -31,12 +32,13 @@ export class DownloadError extends Error {
 function httpError(response: Response) {
   const { status, headers } = response;
   const seconds = Number(headers.get("retry-after"));
-  const limited =
-    status === 403 && (headers.has("retry-after") || headers.get("x-ratelimit-remaining") === "0");
+  const exhausted = headers.get("x-ratelimit-remaining") === "0";
+  const limited = status === 403 && (headers.has("retry-after") || exhausted);
   if (limited || status === 429 || status === 408 || status >= 500) {
-    const retryAfterMs = Number.isFinite(seconds)
-      ? Math.min(2147483647, Math.max(0, seconds * 1000))
-      : 0;
+    const reset = Number(headers.get("x-ratelimit-reset"));
+    const resetDelay = exhausted && Number.isSafeInteger(reset) ? reset * 1000 - Date.now() : 0;
+    const retryDelay = Number.isFinite(seconds) ? seconds * 1000 : 0;
+    const retryAfterMs = Math.min(maxTimerMs, Math.max(0, retryDelay, resetDelay));
     return new DownloadError("GitHub download unavailable", "transient", retryAfterMs);
   }
   return new DownloadError(

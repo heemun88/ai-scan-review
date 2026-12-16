@@ -133,3 +133,26 @@ it("cancels the stream and removes a partially written archive on external abort
   expect(cancel).toHaveBeenCalledOnce();
   expect(await readdir(directory)).toEqual([]);
 });
+
+it.each([
+  ["1800000060", 59500],
+  ["1799999999", 0],
+  ["invalid", 0],
+  ["9999999999", 2147483647],
+] as const)("bounds GitHub's exhausted quota reset %s", async (reset, retryAfterMs) => {
+  const now = vi.spyOn(Date, "now").mockReturnValue(1800000000500);
+  try {
+    const metadata = new Response(null, {
+      status: 403,
+      headers: { "x-ratelimit-remaining": "0", "x-ratelimit-reset": reset },
+    });
+    await expect(downloadRepository(url, setup(undefined, target, metadata))).rejects.toMatchObject(
+      {
+        kind: "transient",
+        retryAfterMs,
+      },
+    );
+  } finally {
+    now.mockRestore();
+  }
+});

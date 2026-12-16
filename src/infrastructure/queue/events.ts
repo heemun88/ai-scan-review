@@ -1,13 +1,13 @@
 import { QueueEvents } from "bullmq";
 import type { ScanEventSource } from "../../modules/scans/index.js";
-import { connection, queueName } from "./connection.js";
+import { connection, type JobMode, queueName } from "./connection.js";
 
 export class RedisScanEvents implements ScanEventSource {
   private readonly source: QueueEvents;
   private readonly listeners = new Map<string, Set<() => void>>();
 
-  constructor(redisUrl: string, onError: () => void = () => {}) {
-    this.source = new QueueEvents(queueName, { connection: connection(redisUrl, true) });
+  constructor(redisUrl: string, onError: () => void = () => {}, mode: JobMode = "review") {
+    this.source = new QueueEvents(queueName(mode), { connection: connection(redisUrl, true) });
     this.source.on("error", onError);
     const signal = ({ jobId }: { jobId: string }) => {
       for (const refresh of this.listeners.get(jobId) ?? []) refresh();

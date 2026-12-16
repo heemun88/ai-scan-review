@@ -7,7 +7,7 @@ import {
   type ScanInput,
   TransientFailure,
 } from "../../modules/scans/index.js";
-import { connection, queueName } from "./connection.js";
+import { connection, type JobMode, queueName } from "./connection.js";
 import type { JobResult, ScanData } from "./queue.js";
 
 // BullMQ's updateData and updateProgress don't accept lock tokens. Keep the
@@ -69,13 +69,13 @@ export function createScanWorker(
 
 export function createJobWorker(
   config: WorkerConfig,
-  name: "download" | "review",
+  name: JobMode,
   processAttempt: (attempt: Parameters<typeof processScan>[1]) => Promise<JobResult>,
   timings?: { lockDuration: number; stalledInterval: number },
 ) {
   const lockDuration = timings?.lockDuration ?? 30000;
   const worker: Worker<ScanData, JobResult> = new Worker<ScanData, JobResult>(
-    queueName,
+    queueName(name),
     async (job, token) => {
       const id = job.id;
       if (!id || !token || job.name !== name) throw new UnrecoverableError("SCAN_FAILED");

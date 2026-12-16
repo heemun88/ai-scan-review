@@ -3,7 +3,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { Queue } from "bullmq";
 import type { ApiConfig, WorkerConfig } from "../../config/config.js";
 import type { ScanQueue, ScanResult, Submission } from "../../modules/scans/index.js";
-import { connection, queueName } from "./connection.js";
+import { connection, type JobMode, queueName } from "./connection.js";
 import { readSnapshot } from "./snapshot.js";
 export type JobResult = ScanResult | { archiveBytes: number };
 export interface ScanData {
@@ -16,10 +16,10 @@ export class RedisScanQueue implements ScanQueue {
   readonly queue: Queue<ScanData, JobResult>;
   constructor(
     config: ApiConfig | WorkerConfig,
-    private readonly mode: "download" | "review" = "review",
+    private readonly mode: JobMode = "review",
   ) {
     const age = config.scanRetentionSeconds;
-    this.queue = new Queue<ScanData, JobResult>(queueName, {
+    this.queue = new Queue<ScanData, JobResult>(queueName(mode), {
       connection: connection(config.redisUrl),
       defaultJobOptions: {
         stackTraceLimit: 0,

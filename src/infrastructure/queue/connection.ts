@@ -1,4 +1,8 @@
-export const queueName = "scans";
+export type JobMode = "download" | "review" | "demo";
+export function queueName(mode: JobMode) {
+  return mode === "demo" ? "demos" : "scans";
+}
+
 export function connection(url: string, blocking = false) {
   return blocking
     ? { url, maxRetriesPerRequest: null }

@@ -62,6 +62,10 @@ export const submissionBody = Type.Object(
   { repositoryUrl: Type.String({ maxLength: 200 }) },
   { additionalProperties: false },
 );
+export const demoBody = Type.Object(
+  { fixture: Type.Union([Type.Literal("demo-markers"), Type.Literal("demo-clean")]) },
+  { additionalProperties: false },
+);
 export const scanParams = Type.Object({ id });
 export const accepted = Type.Object({
   id,

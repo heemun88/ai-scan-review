@@ -81,6 +81,8 @@ expect(review.actions.flatMap(action => action.findingIds).sort())
 
 ## Gate A. Required integration dependency
 
+**Selected model · Embedded.** Scanning belongs to application-managed infrastructure. The first open design decision is isolation of untrusted inputs. Keep resource budgets, tool versions, cleanup after crashes and licensing as subsequent decisions. The execution dependency remains open.
+
 - [ ] Record the availability of the real fresh-scan capability separately from parser compatibility. Until available, report `SCAN_UNAVAILABLE` as HTTP 503 on production submission before enqueueing. Keep existing status reads accessible. Tests may inject an isolated data double.
 - [ ] Keep §1 lifetime checks open for real source and raw report cleanup after success, timeout, failure and worker loss. Unit tests for synthetic data cannot close this gate. Tasks below can proceed independently using test-only dependencies.
 

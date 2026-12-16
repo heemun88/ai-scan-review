@@ -1,7 +1,10 @@
 import { afterEach, expect, it, vi } from "vitest";
+import { parseConfig } from "../../src/config/config.js";
 import { createOpenAIProvider } from "../../src/infrastructure/openai/provider.js";
 import { enrichReview, type LlmProvider, ReportTooLargeError } from "../../src/modules/ai/index.js";
 import { buildReview } from "../../src/modules/review/index.js";
+import { mockReports } from "../../src/modules/scanners/mock.js";
+import { processScan } from "../../src/modules/scans/index.js";
 
 const review = {
   repository: "https://private.example/repo",
@@ -171,4 +174,55 @@ it("never forwards extra metadata attached to counts", async () => {
   const extended = { ...review, counts: { ...review.counts, extra: "secret" } };
   await enrichReview(extended, { ...options, provider });
   expect(vi.mocked(provider.generate).mock.calls[0]?.[0].counts).toEqual(review.counts);
+});
+
+it("sends curated mock descriptions, impacts and fixes through the OpenAI SDK without repository data", async () => {
+  const fetch = vi.fn(async (_url: unknown, _init?: RequestInit) =>
+    Response.json({
+      object: "response",
+      status: "completed",
+      output: [
+        {
+          type: "message",
+          content: [
+            {
+              type: "output_text",
+              text: JSON.stringify({ summary: "Illustrative review.", risks: [], actions: [] }),
+            },
+          ],
+        },
+      ],
+    }),
+  );
+  vi.stubGlobal("fetch", fetch);
+  const result = await processScan(
+    parseConfig({}, "worker"),
+    {
+      repository: "sensitive/repository",
+      scanId: "private-id",
+      attempt: 1,
+      pin: vi.fn(),
+      progress: vi.fn(),
+    },
+    { resolve: async () => "b".repeat(40), reports: mockReports },
+    createOpenAIProvider("test-key"),
+  );
+  expect(result.analysis.mode).toBe("AI_ENRICHED");
+  expect(fetch).toHaveBeenCalledOnce();
+  const body = JSON.parse(String(fetch.mock.calls[0]?.[1]?.body));
+  const input = JSON.parse(body.input);
+  expect(input.findings).toHaveLength(6);
+  for (const f of result.findings) {
+    const fact = input.findings.find((item: { id: string }) => item.id === f.id);
+    expect(fact).toMatchObject({
+      title: f.title,
+      description: expect.stringMatching(/\S/),
+      impact: f.description,
+      remediation: f.remediation,
+    });
+    expect(fact.description).not.toEqual(fact.impact);
+    expect(body.input).not.toContain(f.location);
+  }
+  expect(body.input).not.toMatch(/sensitive|private-id|b{40}|test-key|evidenceRef|ruleId/);
+  expect(body.instructions).toMatch(/simulated/i);
 });

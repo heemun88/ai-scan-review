@@ -1,5 +1,10 @@
 import type { WorkerConfig } from "../../config/config.js";
-import { enrichReview, type LlmProvider, ReportTooLargeError } from "../ai/index.js";
+import {
+  type EnrichOptions,
+  enrichReview,
+  type LlmProvider,
+  ReportTooLargeError,
+} from "../ai/index.js";
 import { buildReview } from "../review/index.js";
 import { parseReportPair, type ReportContext, type ReportEnvelope } from "../scanners/index.js";
 import { ScanFailure, withinAttempt } from "./lifecycle.js";
@@ -15,6 +20,7 @@ export interface ScanInput {
     context: ReportContext,
     signal: AbortSignal,
   ): Promise<{
+    guidance?: EnrichOptions["guidance"];
     origin: string;
     versions: { semgrep: string; trivy: string };
     reports: readonly ReportEnvelope[];
@@ -55,7 +61,7 @@ export function processScan(
     if (!attempt.commitSha) await attempt.pin(commitSha);
     await stage(1, "RUNNING");
     const context = { repository, scanId, commitSha, attempt: attempt.attempt };
-    const { reports, origin, versions } = await input.reports({ ...context }, signal);
+    const { reports, origin, versions, guidance } = await input.reports({ ...context }, signal);
 
     const semgrep = reports.find((r) => r.source === "semgrep");
     const trivy = reports.find((r) => r.source === "trivy");
@@ -83,7 +89,10 @@ export function processScan(
       reviewedAt: new Date().toISOString(),
     };
     try {
-      return await enrichReview({ ...review, metadata }, { ...config, provider, deadlineMs });
+      return await enrichReview(
+        { ...review, metadata },
+        { ...config, provider, deadlineMs, guidance },
+      );
     } catch (error) {
       if (error instanceof ReportTooLargeError) throw new ScanFailure("SIZE_LIMIT");
       throw error;

@@ -1,6 +1,12 @@
 import { Value } from "@sinclair/typebox/value";
 import type { Review } from "../review/index.js";
-import { type Facts, type LlmProvider, type Prose, proseSchema } from "./llm-provider.js";
+import {
+  type Facts,
+  type Guidance,
+  type LlmProvider,
+  type Prose,
+  proseSchema,
+} from "./llm-provider.js";
 
 export interface EnrichOptions {
   aiEnabled: boolean;
@@ -9,6 +15,7 @@ export interface EnrichOptions {
   deadlineMs: number;
   maxReportBytes: number;
   provider?: LlmProvider;
+  guidance?: (finding: Pick<Review["findings"][number], "source" | "ruleId">) => Guidance;
   now?: () => number;
 }
 type Reason =
@@ -23,7 +30,7 @@ export class ReportTooLargeError extends Error {
   }
 }
 
-function selectFacts(review: Review): Facts {
+function selectFacts(review: Review, guidance: EnrichOptions["guidance"]): Facts {
   const actions = review.actions.slice(0, 10).map(({ id, severity, manualReview, findingIds }) => ({
     id,
     severity,
@@ -33,7 +40,12 @@ function selectFacts(review: Review): Facts {
   const selected = new Set(actions.flatMap((a) => a.findingIds));
   const findings = review.findings
     .filter((f) => selected.has(f.id))
-    .map(({ id, severity, source, conflict }) => ({ id, severity, source, conflict }));
+    .map(({ id, severity, source, conflict, ruleId }) => {
+      const facts = { id, severity, source, conflict };
+      if (!guidance || conflict) return facts;
+      const { title, description, impact, remediation } = guidance({ source, ruleId });
+      return { ...facts, title, description, impact, remediation };
+    });
   const { Critical, High, Medium, Low, Informational, Unknown } = review.counts;
   return { counts: { Critical, High, Medium, Low, Informational, Unknown }, actions, findings };
 }
@@ -60,7 +72,7 @@ export async function enrichReview<T extends Review>(
     throw new ReportTooLargeError();
   if (!options.aiEnabled) return fallback("disabled");
   if (!provider) return fallback("missing-key");
-  const facts = selectFacts(review);
+  const facts = selectFacts(review, options.guidance);
   const start = now();
   const timeoutMs = Math.min(options.aiTimeoutMs, options.deadlineMs - start - 5000);
   if (timeoutMs <= 0) return fallback("timeout");

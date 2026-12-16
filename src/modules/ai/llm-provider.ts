@@ -14,9 +14,17 @@ export const proseSchema = Type.Object(
 );
 export type Prose = Static<typeof proseSchema>;
 
+export interface Guidance {
+  title: string;
+  description: string;
+  impact: string;
+  remediation: string;
+}
+
 export interface Facts {
   counts: Review["counts"];
-  findings: Pick<Review["findings"][number], "id" | "severity" | "source" | "conflict">[];
+  findings: (Pick<Review["findings"][number], "id" | "severity" | "source" | "conflict"> &
+    Partial<Guidance>)[];
   actions: Pick<Review["actions"][number], "id" | "severity" | "manualReview" | "findingIds">[];
 }
 

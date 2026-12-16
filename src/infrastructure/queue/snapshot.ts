@@ -1,0 +1,75 @@
+import type { Queue } from "bullmq";
+import {
+  type FailureCode,
+  failureMessages,
+  type ScanProgress,
+  type ScanResult,
+  type ScanSnapshot,
+  stages,
+} from "../../modules/scans/index.js";
+import type { ScanData } from "./queue.js";
+
+const iso = (ms: number) => new Date(ms).toISOString();
+export async function readSnapshot(
+  queue: Queue<ScanData, ScanResult>,
+  id: string,
+): Promise<ScanSnapshot | undefined> {
+  // Retry a torn read if a worker transitioned while we read the job hash.
+  for (let read = 0; read < 5; read++) {
+    const state = await queue.getJobState(id);
+    if (state === "unknown") return;
+    const job = await queue.getJob(id);
+    if (!job) return;
+    // BullMQ uses the low 12 bits of the delayed score to order equal timestamps.
+    const score =
+      state === "delayed"
+        ? await (await queue.backend.client).zscore(queue.toKey("delayed"), id)
+        : null;
+    if (state !== (await queue.getJobState(id))) continue;
+    const progress = job.progress as Partial<ScanProgress>;
+    const base = {
+      id,
+      repository: job.data.repository,
+      commitSha: job.data.commitSha,
+      attempt: job.attemptsStarted,
+      maxAttempts: job.opts.attempts ?? 1,
+      createdAt: iso(job.timestamp),
+      startedAt: job.processedOn ? iso(job.processedOn) : undefined,
+      stage: progress.stage ?? stages[0],
+      completedStages: progress.completedStages ?? 0,
+      sources: {
+        semgrep: progress.sources?.semgrep ?? "PENDING",
+        trivy: progress.sources?.trivy ?? "PENDING",
+      },
+    };
+    switch (state) {
+      case "completed":
+        return {
+          ...base,
+          status: "COMPLETED",
+          completedStages: 4,
+          finishedAt: iso(job.finishedOn ?? job.timestamp),
+          result: job.returnvalue,
+        };
+      case "failed": {
+        const code = Object.hasOwn(failureMessages, job.failedReason)
+          ? (job.failedReason as FailureCode)
+          : "SCAN_FAILED";
+        return {
+          ...base,
+          status: "FAILED",
+          finishedAt: iso(job.finishedOn ?? job.timestamp),
+          error: { code, message: failureMessages[code] },
+        };
+      }
+      case "active":
+        return { ...base, status: "RUNNING" };
+      case "delayed":
+        if (!score) continue;
+        return { ...base, status: "RETRYING", nextRetryAt: iso(Math.floor(Number(score) / 4096)) };
+      default:
+        return { ...base, status: "QUEUED" };
+    }
+  }
+  throw new Error("Scan state changed during read");
+}

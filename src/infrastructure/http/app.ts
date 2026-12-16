@@ -6,8 +6,9 @@ import { Type } from "@sinclair/typebox";
 import Fastify, { type FastifyBaseLogger, LogController } from "fastify";
 import { registerScanRoutes, type ScanRoutes } from "../../modules/scans/index.js";
 import { problem, problemResponse } from "./problem.js";
+import { registerStreams, type StreamOptions } from "./sse.js";
 
-export interface AppOptions extends ScanRoutes {
+export interface AppOptions extends ScanRoutes, StreamOptions {
   logger?: FastifyBaseLogger;
 }
 export async function buildApp(options: AppOptions) {
@@ -46,5 +47,6 @@ export async function buildApp(options: AppOptions) {
     },
   );
   registerScanRoutes(app, options);
+  registerStreams(app, options);
   return app;
 }

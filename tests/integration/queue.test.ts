@@ -1,6 +1,8 @@
+import { once } from "node:events";
+import { createConnection, createServer, type Socket } from "node:net";
 import { setTimeout as delay } from "node:timers/promises";
 import { UnrecoverableError, Worker } from "bullmq";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { RedisScanQueue } from "../../src/infrastructure/queue/queue.js";
 import { canonicalRepository, isScanId } from "../../src/modules/scans/index.js";
 import { useRedis, waitForStatus } from "./redis.js";
@@ -97,3 +99,46 @@ it("enforces separate count caps and lazy age cleanup", async () => {
     await queue.close();
   }
 }, 15000);
+
+it("bounds cold requests and never dispatches rejected submissions after Redis recovers", async () => {
+  const target = new URL(config().redisUrl);
+  const online = Promise.withResolvers<void>();
+  const sockets = new Set<Socket>();
+  const proxy = createServer(async (socket) => {
+    sockets.add(socket);
+    await online.promise;
+    if (socket.destroyed) return;
+    const remote = createConnection(Number(target.port), target.hostname);
+    sockets.add(remote);
+    socket.pipe(remote).pipe(socket);
+  });
+  proxy.listen(0, "127.0.0.1");
+  await once(proxy, "listening");
+  const address = proxy.address();
+  if (!address || typeof address === "string") throw new Error("Missing test listener");
+  const queue = new RedisScanQueue(config({ REDIS_URL: `redis://127.0.0.1:${address.port}/2` }));
+  try {
+    const calls = Promise.allSettled([
+      queue.ready(),
+      queue.get("unknown"),
+      queue.submit("test/cold"),
+    ]);
+    const result = await Promise.race([calls, delay(1800, null, { ref: false })]);
+    expect(result).toMatchObject([
+      { status: "fulfilled", value: false },
+      { status: "rejected" },
+      { status: "rejected" },
+    ]);
+    online.resolve();
+    await vi.waitUntil(() => queue.ready(), { timeout: 5000 });
+    expect(await queue.queue.getWaitingCount()).toBe(0);
+    const accepted = await queue.submit("test/cold");
+    expect(accepted.deduplicated).toBe(false);
+    expect(await queue.get(accepted.id)).toMatchObject({ status: "QUEUED" });
+  } finally {
+    await queue.close();
+    for (const socket of sockets) socket.destroy();
+    online.resolve();
+    proxy.close();
+  }
+}, 10000);

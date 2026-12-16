@@ -5,6 +5,7 @@ import {
   type ScanProgress,
   type ScanResult,
   type ScanSnapshot,
+  type SourceStatus,
   stages,
 } from "../../modules/scans/index.js";
 import type { ScanData } from "./queue.js";
@@ -27,6 +28,12 @@ export async function readSnapshot(
         : null;
     if (state !== (await queue.getJobState(id))) continue;
     const progress = job.progress as Partial<ScanProgress>;
+    function sourceStatus(value: SourceStatus = "PENDING"): SourceStatus {
+      if (value !== "RUNNING" || state === "active") return value;
+      if (state === "failed") return "FAILED";
+      if (state === "completed") return "COMPLETED";
+      return "PENDING";
+    }
     const base = {
       id,
       repository: job.data.repository,
@@ -38,8 +45,8 @@ export async function readSnapshot(
       stage: progress.stage ?? stages[0],
       completedStages: progress.completedStages ?? 0,
       sources: {
-        semgrep: progress.sources?.semgrep ?? "PENDING",
-        trivy: progress.sources?.trivy ?? "PENDING",
+        semgrep: sourceStatus(progress.sources?.semgrep),
+        trivy: sourceStatus(progress.sources?.trivy),
       },
     };
     switch (state) {

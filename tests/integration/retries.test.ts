@@ -30,6 +30,7 @@ it("retries twice, honors retry hints, pins the first SHA and publishes one revi
     return pair(context);
   });
   const retry = await waitForStatus(queue, id, "RETRYING");
+  expect(retry.sources).toEqual({ semgrep: "PENDING", trivy: "PENDING" });
   expect(Date.parse(retry.nextRetryAt) - Date.now()).toBeGreaterThan(150);
   const result = await waitForStatus(queue, id, "COMPLETED");
   expect(resolve).toHaveBeenCalledTimes(1);
@@ -57,6 +58,7 @@ it.each([0, 2])("exhausts exactly %s retries", async (retries) => {
   );
   expect(await waitForStatus(queue, id, "FAILED")).toMatchObject({
     attempt: retries + 1,
+    sources: { semgrep: "FAILED", trivy: "FAILED" },
     error: { code: "RETRIES_EXHAUSTED" },
   });
 });

@@ -1,6 +1,6 @@
 # AI Scan Review Experience
 
-**Design specification · 16 December 2026 · Awaiting owner review**
+**Design specification · 16 December 2026 · Product flow confirmed · Implementation pending**
 
 ## 1. Product and scope
 
@@ -8,16 +8,31 @@ A developer enters a public GitHub repository URL, starts a review, watches it p
 
 The assignment allows a mocked scan and estimates three hours. The owner chose a larger scope with real Semgrep and Trivy results, restart recovery, optional OpenAI assistance and CI. Track actual development time in the README. This document describes intended behavior. It makes no claim that these capabilities already exist.
 
-**Scope gap requiring owner review.** The requested target includes fresh scanner runs from a submitted URL. This design covers consuming genuine Semgrep and Trivy reports supplied by a trusted external source for an authorized project. It excludes automated vulnerability discovery against arbitrary repositories. A URL alone does not provide authorization or guarantee data availability. The proposed source is a read-only collection of report pairs indexed by canonical repository and commit. The user never uploads files. This is a narrower experience than live scanning.
+### Required end-to-end experience
 
-For an offline demonstration, include a clearly labeled sample project with synthetic reports and expected output. Show its URL as an optional example. Never return sample findings for another URL or present a saved report as a fresh scan. A successful demo alone does not establish real report compatibility.
+The user's only required actions are entering the URL of their own public GitHub repository and selecting **Start Scan**. The application takes responsibility for the rest of the workflow.
+
+1. **Preparing.** The application obtains a temporary local copy of the authorized repository at the selected default-branch commit.
+2. **Scanning.** Semgrep and Trivy each produce a fresh report for this attempt. After completion, another submission starts a fresh scan even if the commit has stayed the same.
+3. **Analyzing findings.** The application validates both reports, normalizes their findings, removes duplicates and groups recommendations. A missing required report prevents publication.
+4. **Generating review.** The deterministic review is sufficient for publication. Optional OpenAI explanations add context. The user sees the result at the original scan URL.
+
+| Data | Lifetime | Visibility |
+|---|---|---|
+| Local repository copy | Temporary, scoped to one attempt | Worker only |
+| Raw Semgrep and Trivy reports | Temporary, scoped to one attempt | Worker only |
+| Final review and job state | Redis under the age and count policy in §5 | Sanitized API response and UI |
+
+Release temporary data after success, failure and timeout. Reclaim abandoned data after a crash. Never persist source files or raw reports in Redis, logs or AI requests. Users need no prepared reports, uploads or manual scanner commands.
+
+**Acceptance boundary.** Fresh scans are required for product acceptance. This specification records their expected behavior. The implementation mechanics of repository acquisition and scanner execution remain outside the accompanying plan. Fixtures are test-only and cannot satisfy end-to-end acceptance.
 
 ## 2. User journey
 
 Use English copy, a light neutral background, indigo accents, readable typography, monospaced identifiers and text labels alongside severity colors. Serve responsive HTML, CSS and vanilla JavaScript from Fastify. All actions work with a keyboard. Announce stage changes to assistive technology.
 
-1. **Start.** One GitHub URL field, a Start Scan button and a link to API docs. Explain public default-branch scope and report availability. Label sample mode before submission. Show validation errors next to the field.
-2. **Progress.** Navigate to `/scans/{id}` on acceptance. Show the repository, attempt count, elapsed time, completed stages out of four and each source's status. Stages are Preparing, Processing reports, Analyzing findings and Generating review. Show retry delay and a safe failure reason when applicable. Avoid invented percentages. Closing the tab has no effect on work.
+1. **Start.** One GitHub URL field, a Start Scan button and a link to API docs. Explain public default-branch scope and that users must have permission to review the project. Show validation errors next to the field.
+2. **Progress.** Navigate to `/scans/{id}` on acceptance. Show the repository, attempt count, elapsed time, completed stages out of four and each source's status. Stages are Preparing, Scanning, Analyzing findings and Generating review. Show retry delay and a safe failure reason when applicable. Avoid invented percentages. Closing the tab has no effect on work.
 3. **Review.** Show repository, commit, evidence timestamps, review time, data origin and AI mode. Lead with the highest reported severity and counts, then expandable recommended actions, searchable findings with severity and source filters, and review details. Offer New Scan. Explain incomplete metadata, unavailable AI and expired links in plain language.
 
 A successful empty report says “No findings reported by these checks.” It never certifies the repository as safe. A failed review offers an appropriate next step and shows no partial report.
@@ -29,13 +44,13 @@ One npm project uses a supported Node.js LTS release and strict TypeScript. Buil
 | Location | Responsibility |
 |---|---|
 | `src/api.ts` | Compose HTTP, queue producer, events and logging dependencies |
-| `src/worker.ts` | Compose worker, report source, review engine and optional AI adapter |
+| `src/worker.ts` | Compose worker, review dependencies, review engine and optional AI adapter |
 | `src/config/` | Read environment once and validate process-specific settings |
 | `src/modules/scans/` | Routes, TypeBox contracts, submission, lifecycle, progress and orchestration |
-| `src/modules/scanners/` | Source contract, Semgrep and Trivy schemas, parsers and normalization |
+| `src/modules/scanners/` | Report contracts, Semgrep and Trivy schemas, parsers and normalization |
 | `src/modules/review/` | Pure finding model, grouping, ordering, counts and recommendations |
 | `src/modules/ai/` | Prompt, enrichment policy, output validation and LLMProvider port |
-| `src/infrastructure/` | HTTP server, SSE transport, Redis, BullMQ, read-only report source and OpenAI implementations |
+| `src/infrastructure/` | HTTP server, SSE transport, Redis, BullMQ, OpenAI implementations |
 | `src/shared/` | Common error and logging primitives only |
 | `public/` | Static UI, assets and browser-side state |
 | `tests/` | Unit, integration, end-to-end and fixtures |
@@ -44,7 +59,7 @@ Modules expose public contracts through `index.ts`. Review depends on no framewo
 
 ## 4. Submission and HTTP contract
 
-Accept HTTPS GitHub owner/repository URLs only. Reject credentials, custom ports, query strings, fragments, ambiguous paths, unsupported hosts and branch or commit selectors. Normalize case, trailing slash and optional .git suffix before deduplication. Use the canonical owner/repository pair as the active key. For a real review use GitHub public repository metadata and its default-branch head at first resolution. A source report for a different SHA is stale regardless of its age. Display evidence dates even for matching revisions. A branch change after pinning does not invalidate this job. The reserved sample URL resolves exclusively against a bundled manifest with its own branch, SHA, dates and synthetic origin, without network access. The offline sample also skips AI. Never use a user-supplied host for outbound requests.
+Accept HTTPS GitHub owner/repository URLs only. Reject credentials, custom ports, query strings, fragments, ambiguous paths, unsupported hosts and branch or commit selectors. Normalize case, trailing slash and optional .git suffix before deduplication. Use the canonical owner/repository pair as the active key. The scan refers to the default-branch revision at first resolution. A branch change after pinning does not invalidate this job. Never use a user-supplied host for outbound requests.
 
 | Endpoint | Contract |
 |---|---|
@@ -56,14 +71,14 @@ Accept HTTPS GitHub owner/repository URLs only. Reject credentials, custom ports
 
 A scan has an opaque UUID, canonical repository, pinned SHA when known, status, stage, attempt counters, stage progress, timestamps and optional next retry time. Use the serialized refresh strategy below for snapshot ordering. Public fields exclude raw job data, provider responses and stack traces.
 
-Use RFC 9457 application/problem+json for HTTP errors with type, title, status, detail, instance, stable code and requestId. Use 400 for malformed input, 404 for missing or expired IDs, 429 for submission throttling and 503 for unavailable queue services. A failed accepted job remains a 200 resource with a sanitized domain error. Distinguish inaccessible repository, unavailable reports, mismatched evidence, invalid reports, size limit and exhausted retries.
+Use RFC 9457 application/problem+json for HTTP errors with type, title, status, detail, instance, stable code and requestId. Use 400 for malformed input, 404 for missing or expired IDs, 429 for submission throttling and 503 for unavailable queue services. A failed accepted job remains a 200 resource with a sanitized domain error. Distinguish inaccessible repository, scan failures, mismatched evidence, invalid reports, size limit and exhausted retries.
 
 ## 5. Queue, recovery and events
 
 BullMQ stores job data, progress and final return value in Redis. Enable AOF with a persistent Docker volume and no eviction. Document the selected flush policy and possible write loss during host failure. Redis persistence alone provides no disaster recovery guarantee. Restrict Redis to the Compose network.
 
 - Atomically deduplicate submissions through the queue across QUEUED, RUNNING and RETRYING, including delayed retries. Concurrent callers receive the winning job ID. A terminal job releases the active key. No result cache by commit.
-- Pin the first resolved SHA and evidence identifiers in durable job data before processing. Reuse them on retries. Both reports must match that repository and revision. If either is missing, invalid or mismatched, fail the review. Distinguish valid zero findings from absent coverage. Reject oversized inputs and outputs before storing results.
+- Keep the original commit SHA across retries. Both reports must belong to the same scan, attempt, repository and revision. If either is missing, invalid or mismatched, fail the review. Distinguish valid zero findings from absent coverage. Reject oversized inputs and outputs before storing results.
 - Process both required reports under an all-or-nothing policy. Only the successful job return value publishes a report. A worker restart may repeat processing and provider calls. Make final results idempotent by scan ID. Never promise exactly-once execution.
 - On transient errors retry the entire job with exponential backoff and jitter, honoring applicable retry delays. Two configured retries allow three ordinary attempts. Permanent input errors fail immediately. A timed-out attempt ends before the next attempt begins.
 - Treat loss of a worker lock separately from application failures. Recover stalled jobs through BullMQ with a bounded stall count. Show recovered work under the original ID. A graceful stop stops claiming jobs, drains active work within a deadline and closes connections.
@@ -108,7 +123,7 @@ AI failure never retries the entire job or hides a completed deterministic revie
 
 ## 8. Configuration and operation
 
-Provide .env.example, ignore .env and validate configuration at startup. Compose defaults support a keyless demo. Only the config module reads process.env. Proposed defaults follow.
+Provide .env.example, ignore .env and validate configuration at startup. Compose defaults support startup without an OpenAI key. Only the config module reads process.env. Proposed defaults follow.
 
 | Setting | Default |
 |---|---|
@@ -133,13 +148,13 @@ Run with `docker compose up --build`. Provide make up, down, logs, lint, test an
 
 | Scenario | Observable pass condition |
 |---|---|
-| Keyless demo | One command, URL form, 202, visible progress, meaningful labeled sample results and actions |
-| Real evidence | Sanitized genuine reports from both sources for the same authorized snapshot normalize correctly and disclose their dates |
+| Keyless review | With no OpenAI key the same scan flow produces a deterministic review and actions |
+| Fresh scan (outstanding) | For an authorized test project with no pre-existing reports, the URL submission leads to two newly generated reports and a review. Repeating after completion on the same SHA produces a fresh run |
 | Wrong source or stale evidence | No unrelated results, no partial success, useful failure |
 | Ten concurrent equivalent URLs | One active job and a common ID, a new ID after completion |
 | Reload or API restart | Same URL restores the current state and a terminal report remains accessible |
 | Worker crash | Kill an isolated worker process after RUNNING and before completion, start a replacement on the same Redis, observe one final report under the same ID without resubmission |
-| Pinned evidence | Advance the branch between attempts and verify the retry keeps its original SHA and evidence IDs |
+| Pinned evidence | Advance the branch between attempts and verify the retry keeps its original SHA without mixing reports across attempts |
 | Conflicting findings | Shuffle observations with conflicting fixes and severities and verify identical counts, stable IDs and separate actions |
 | AI budgets | Oversized enrichment and a provider exceeding the reserved deadline each yield a bounded deterministic report in the same attempt |
 | Retry policy | Two transient failures then success, exhausted retries, zero retries and permanent errors follow their separate paths |
@@ -148,7 +163,7 @@ Run with `docker compose up --build`. Provide make up, down, logs, lint, test an
 | HTTP and SSE | Fastify inject verifies schemas and problem responses. A real streaming connection verifies reconnect, missed-event reconciliation, terminal close and cleanup |
 | Limits | Oversized reports fail safely, evicted job returns 404, UI explains expiry |
 
-Unit tests cover URL handling, schema validation, normalization, deterministic ordering, grouping, zero findings, unknown severity and retry classification. Run one HTTP end-to-end journey using labeled fixtures. Keep live provider calls outside CI. Record separately which real evidence and live integrations were actually verified.
+Unit tests cover URL handling, schema validation, normalization, deterministic ordering, grouping, zero findings, unknown severity and retry classification. Exercise the HTTP workflow with fixtures, recording this as an integration test. Reserve end-to-end acceptance for the fresh scan scenario. Keep live provider calls outside CI. Record separately which real evidence and live integrations were actually verified.
 
 ## 10. Delivery documentation
 
@@ -156,4 +171,4 @@ Write an English README with product rationale, quick start, sample walkthrough,
 
 In docs/architecture/overview.md include three Mermaid diagrams covering containers, end-to-end sequence and state transitions. Under docs/decisions/ record six ADRs covering the modular monolith, Redis with BullMQ, separate processes, SSE with REST, deterministic review with optional AI and job-level retries. Each records context, alternatives, consequences and conditions for reconsideration.
 
-Defer private repositories, OAuth, durable history, cross-scan analytics, step-level retries, conversational AI and custom scoring. Before implementation planning, confirm the evidence source scope in section 1 and availability of matching authorized reports. An unsupported URL must never silently become a demo.
+Defer private repositories, OAuth, durable history, cross-scan analytics, step-level retries, conversational AI and custom scoring. Keep the unresolved execution requirement in section 1 visible in any implementation plan and delivery status.

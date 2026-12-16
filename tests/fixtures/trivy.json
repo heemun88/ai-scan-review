@@ -1,0 +1,19 @@
+{
+  "Results": [
+    {
+      "Target": "example.lock",
+      "Vulnerabilities": [
+        {
+          "VulnerabilityID": "EXAMPLE-001",
+          "PkgName": "widget",
+          "InstalledVersion": "1.0",
+          "FixedVersion": "2.0",
+          "Severity": "CUSTOM",
+          "Description": "PRIVATE",
+          "Title": "PRIVATE"
+        }
+      ],
+      "Secrets": [{ "Match": "PRIVATE" }]
+    }
+  ]
+}

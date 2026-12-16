@@ -1,0 +1,17 @@
+{
+  "results": [
+    {
+      "check_id": "example.rule",
+      "path": "src/example.ts",
+      "start": { "line": 3, "col": 1 },
+      "extra": {
+        "severity": "INFO",
+        "message": "<b>PRIVATE</b>",
+        "lines": "PRIVATE",
+        "fix": "PRIVATE",
+        "metadata": { "secret": "PRIVATE" }
+      }
+    }
+  ],
+  "errors": []
+}

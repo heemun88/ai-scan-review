@@ -13,6 +13,7 @@ interface DownloadOptions {
   directory?: string;
   maxBytes: number;
   timeoutMs: number;
+  signal?: AbortSignal;
 }
 
 class DownloadError extends Error {}
@@ -71,11 +72,12 @@ async function archiveUrl(response: Response) {
 
 export async function downloadRepository(
   url: string,
-  { request = fetch, directory = tmpdir(), maxBytes, timeoutMs }: DownloadOptions,
+  { request = fetch, directory = tmpdir(), maxBytes, timeoutMs, signal: external }: DownloadOptions,
 ) {
   const repository = canonicalRepository(url);
   if (!repository) throw new DownloadError("Invalid GitHub repository URL");
-  const signal = AbortSignal.timeout(timeoutMs);
+  const timeout = AbortSignal.timeout(timeoutMs);
+  const signal = external ? AbortSignal.any([external, timeout]) : timeout;
   const api = `https://api.github.com/repos/${repository}`;
   const get = (endpoint: string) =>
     request(endpoint, {
@@ -111,7 +113,10 @@ export async function downloadRepository(
     return { sha, path };
   } catch (error) {
     if (folder) await rm(folder, { recursive: true, force: true });
-    if (signal.aborted) throw new DownloadError("Download timed out");
+    if (signal.aborted)
+      throw new DownloadError(
+        signal.reason === timeout.reason ? "Download timed out" : "Download cancelled",
+      );
     if (error instanceof DownloadError) throw error;
     throw new DownloadError("Download failed or invalid gzip archive");
   }

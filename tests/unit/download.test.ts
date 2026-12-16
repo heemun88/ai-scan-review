@@ -104,3 +104,32 @@ it("cancels stalled streams and removes partial files", async () => {
   await expect(downloadRepository(url, { ...options, timeoutMs: 50 })).rejects.toThrow(/time/i);
   expect(await readdir(directory)).toEqual([]);
 });
+
+it("cancels the stream and removes a partially written archive on external abort", async () => {
+  const controller = new AbortController();
+  const cancel = vi.fn();
+  const options = setup(
+    new Response(
+      new ReadableStream({
+        start(stream) {
+          stream.enqueue(contents);
+        },
+        cancel,
+      }),
+    ),
+  );
+  const download = downloadRepository(url, {
+    ...options,
+    signal: controller.signal,
+    timeoutMs: 2000,
+  });
+  await vi.waitFor(async () => {
+    const [folder] = await readdir(directory);
+    if (!folder) throw new Error("Waiting for temporary directory");
+    expect(await readFile(join(directory, folder, "source.tar.gz"))).toEqual(contents);
+  });
+  controller.abort();
+  await expect(download).rejects.toThrow(/cancelled/i);
+  expect(cancel).toHaveBeenCalledOnce();
+  expect(await readdir(directory)).toEqual([]);
+});

@@ -27,7 +27,7 @@ Direct dependencies and license identifiers below come from [package-lock.json](
 
 ## Demo tools
 
-The demo image alone includes both tools. The application defines the two marker rules in src/infrastructure/demo-input.ts. Include the Python environment and bundled Trivy checks in any distribution review.
+The optional offline test image alone includes both tools. The application defines the two marker rules in src/infrastructure/demo-input.ts. Include the Python environment and bundled Trivy checks in any distribution review.
 
 | Component | Selected release or revision | Upstream terms |
 |---|---|---|

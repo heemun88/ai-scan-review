@@ -75,7 +75,7 @@ export function createJobWorker(
 ) {
   const lockDuration = timings?.lockDuration ?? 30000;
   const worker: Worker<ScanData, JobResult> = new Worker<ScanData, JobResult>(
-    queueName(name),
+    queueName,
     async (job, token) => {
       const id = job.id;
       if (!id || !token || job.name !== name) throw new UnrecoverableError("SCAN_FAILED");

@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { setTimeout as delay } from "node:timers/promises";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildApp } from "../../src/infrastructure/http/app.js";
 import { RedisScanEvents } from "../../src/infrastructure/queue/events.js";
@@ -52,6 +51,7 @@ async function start(reconcileMs = 30000) {
 }
 afterEach(async () => {
   await app?.close();
+  vi.useRealTimers();
   app = undefined;
   expect(listeners.size).toBe(0);
   vi.resetAllMocks();
@@ -117,6 +117,8 @@ it("reconciles dropped events, ends after the terminal snapshot and reads anew o
 });
 
 it("shares an ID subscription, heartbeats and clears idle work on client close", async () => {
+  // Slow HTTP handshakes must not let reconciliation race the first heartbeat.
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
   const connect = await start(300);
   get.mockResolvedValue(running);
   const one = read(await connect());
@@ -124,13 +126,14 @@ it("shares an ID subscription, heartbeats and clears idle work on client close",
   expect(await one.snapshot()).toEqual(running);
   expect(await two.snapshot()).toEqual(running);
   expect(subscribe).toHaveBeenCalledTimes(1);
+  await vi.advanceTimersByTimeAsync(25);
   expect(await two.frame()).toMatch(/^:/);
   expect(get).toHaveBeenCalledTimes(2);
   await one.cancel();
   await two.cancel();
   await vi.waitUntil(() => listeners.size === 0);
   const reads = get.mock.calls.length;
-  await delay(350);
+  await vi.advanceTimersByTimeAsync(350);
   expect(get).toHaveBeenCalledTimes(reads);
 });
 

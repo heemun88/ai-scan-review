@@ -28,7 +28,6 @@ FROM demo-tools AS demo
 COPY --from=runtime /app /app
 WORKDIR /app
 USER node
-CMD ["node", "dist/demo.js"]
 
 FROM runtime AS api
 COPY public/ public/

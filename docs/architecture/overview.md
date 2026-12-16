@@ -1,56 +1,25 @@
 # Architecture
 
-The [local stack](../../README.md) runs one TypeScript codebase in two processes. The API owns HTTP and browser assets. The worker consumes download jobs from BullMQ and contacts public GitHub. The preview runs separately in memory.
-
-## Containers
+The local stack runs two TypeScript processes and Redis. Fastify serves the UI, validates GitHub URLs and submits review jobs. A BullMQ worker handles the asynchronous work.
 
 ```mermaid
 flowchart LR
     B[Local browser] <-->|REST and SSE| A[Fastify API]
     A <-->|BullMQ| R[(Redis with AOF)]
-    W[Worker] <-->|Jobs and receipts| R
-    W -->|Commit and archive| G[Public GitHub]
+    W[Worker] <-->|Jobs and reviews| R
+    W -->|Default branch SHA| G[Public GitHub]
+    W -->|Optional explanations| O[OpenAI]
 ```
 
-Redis is internal to Compose. Only the API has a published loopback port. The worker uses unauthenticated GitHub requests. Redis holds job state and receipt metadata. Archive bytes stay in worker temporary storage. The worker removes temporary files during normal cleanup. Reclaiming abandoned files after worker loss remains open.
+## From submission to review
 
-## Submission to download
+1. The API returns a scan ID and a Location header. Concurrent submissions for a canonical repository reuse the active ID.
+2. The worker pins a public commit SHA for retries. Failed lookups produce an error or retry. The worker never fetches an archive.
+3. [Mock reports](../../src/modules/scanners/mock.ts) supply fixed Semgrep and Trivy examples tagged with the attempt, repository and commit. The UI discloses the simulation throughout the journey.
+4. The processor validates both envelopes, normalizes severity, deduplicates findings and groups compatible fixes. Severity comes first, then the number of findings addressed. Optional AI adds explanations. The deterministic review survives provider failure.
+5. Redis holds the result under the job ID. REST and SSE both read the current snapshot. Only the API has a published loopback port.
 
-```mermaid
-sequenceDiagram
-    participant B as Browser
-    participant A as API
-    participant Q as BullMQ and Redis
-    participant W as Worker
-    participant G as GitHub
-    B->>A: POST repository URL
-    A->>Q: Submit by canonical repository key
-    Q-->>A: New or active ID
-    A-->>B: 202 with Location
-    B->>A: Read snapshot and subscribe if active
-    Q->>W: Claim job
-    opt No pinned commit
-        W->>G: Resolve default branch
-        W->>Q: Persist SHA under job lock
-    end
-    W->>G: Request archive for pinned SHA
-    G-->>W: Compressed archive
-    W->>W: Check size and gzip integrity, remove archive
-    W-->>Q: Return compressed byte count
-    Q-->>A: State change
-    A->>Q: Read canonical snapshot
-    A-->>B: DOWNLOADED and close stream
-    B->>A: GET same ID on reload
-    A-->>B: Retained snapshot or 404
-```
-
-The diagram shows a successful download. The API sets `mode` to `download` on snapshots for these jobs. Retries reuse the pinned SHA. The worker limits compressed and expanded bytes without extracting files. Neither scanner runs. A successful receipt contains `commitSha` and `archiveBytes` and has no review.
-
-## Review with injected reports
-
-The preview and integration tests use synthetic inputs. The API never accepts report uploads. The scans module orchestrates the attempt. The scanners module parses two report formats. The review module preserves conflicts and orders actions by highest severity, then coverage, then stable ID. A missing, invalid or mismatched pair prevents publication. The AI module can attach explanations to known IDs. It cannot change the underlying facts.
-
-## Public state
+## Lifecycle
 
 ```mermaid
 stateDiagram-v2
@@ -60,8 +29,6 @@ stateDiagram-v2
     RETRYING --> RUNNING: delay elapsed and reclaimed
     RUNNING --> QUEUED: recoverable stall
     RUNNING --> FAILED: permanent failure or exhausted budget
-    RUNNING --> DOWNLOADED: archive verified and removed
-    DOWNLOADED --> [*]: retention removal
     RUNNING --> COMPLETED: synthetic review
     COMPLETED --> [*]: retention removal
     FAILED --> [*]: retention removal

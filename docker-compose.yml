@@ -39,26 +39,6 @@ services:
       timeout: 4s
       retries: 5
 
-  demo:
-    build: { context: ., target: demo }
-    depends_on:
-      redis: { condition: service_healthy }
-    read_only: true
-    init: true
-    cpus: "2"
-    mem_limit: 1g
-    tmpfs:
-      - /tmp:size=128m,mode=1777
-    environment:
-      <<: *common
-      WORKER_CONCURRENCY: 1
-      SCAN_TIMEOUT_SECONDS: ${SCAN_TIMEOUT_SECONDS:-300}
-      MAX_REPORT_BYTES: ${MAX_REPORT_BYTES:-2097152}
-      AI_ENABLED: ${AI_ENABLED:-true}
-      AI_MODEL: ${AI_MODEL:-gpt-4.1-mini}
-      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
-      AI_TIMEOUT_MS: ${AI_TIMEOUT_MS:-30000}
-
   worker:
     build: { context: ., target: worker }
     depends_on:

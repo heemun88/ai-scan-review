@@ -19,7 +19,7 @@ export class RedisScanQueue implements ScanQueue {
     private readonly mode: JobMode = "review",
   ) {
     const age = config.scanRetentionSeconds;
-    this.queue = new Queue<ScanData, JobResult>(queueName(mode), {
+    this.queue = new Queue<ScanData, JobResult>(queueName, {
       connection: connection(config.redisUrl),
       defaultJobOptions: {
         stackTraceLimit: 0,

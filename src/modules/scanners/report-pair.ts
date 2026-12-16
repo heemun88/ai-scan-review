@@ -1,5 +1,6 @@
 import type { Observation } from "../review/index.js";
 import { parseDemoTrivy } from "./demo.js";
+import { describeMock } from "./mock.js";
 import { parseSemgrep } from "./semgrep.parser.js";
 import { parseTrivy } from "./trivy.parser.js";
 
@@ -14,7 +15,7 @@ export interface ReportEnvelope extends ReportContext {
   source: Observation["source"];
   timestamp: string;
   json: string;
-  format?: "workshop-token";
+  format?: "workshop-token" | "mock";
 }
 
 export function parseReportPair(
@@ -40,13 +41,16 @@ export function parseReportPair(
       throw new Error("Invalid report context");
   }
   try {
-    return [
+    const observations = [
       ...parseSemgrep(JSON.parse(semgrep.json), semgrep.timestamp),
       ...(trivy.format === "workshop-token" ? parseDemoTrivy : parseTrivy)(
         JSON.parse(trivy.json),
         trivy.timestamp,
       ),
     ];
+    return semgrep.format === "mock" && trivy.format === "mock"
+      ? observations.map(describeMock)
+      : observations;
   } catch {
     // JSON syntax errors can include the original payload.
     throw new Error("Invalid report coverage");

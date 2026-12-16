@@ -1,5 +1,8 @@
 # AI Scan Review Experience
 
+> Historical scope. The assignment allows mocked scans. See the [current acceptance checks](../../acceptance.md) for the implemented Start Scan journey.
+
+
 **Design specification · 16 December 2026 · Product flow confirmed · Implementation pending**
 
 ## 1. Product and scope

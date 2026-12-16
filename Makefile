@@ -23,7 +23,6 @@ ci:
 	npm run build
 	docker build --target api .
 	docker build --target worker .
-	$(MAKE) demo-test
 
 demo-test:
 	docker build --target demo -t ai-scan-review-demo-test .

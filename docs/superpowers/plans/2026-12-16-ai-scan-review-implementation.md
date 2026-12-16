@@ -1,5 +1,8 @@
 # AI Scan Review Implementation Plan
 
+> Historical scope. The assignment allows mocked scans. See the [current acceptance checks](../../acceptance.md) for the implemented Start Scan journey.
+
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Give the owner of a public GitHub repository a progress view and a traceable review of fresh findings from one URL submission.

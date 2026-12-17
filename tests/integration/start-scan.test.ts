@@ -1,3 +1,4 @@
+import { gzipSync } from "node:zlib";
 import { expect, it, vi } from "vitest";
 import { buildRedisApp } from "../../src/api.js";
 import { startWorker } from "../../src/worker.js";
@@ -9,7 +10,12 @@ it("streams a single mock review for a public URL and retains the result for RES
   const app = await buildRedisApp({ ...settings, port: 3000 }, vi.fn());
   const base = await app.listen({ host: "127.0.0.1", port: 0 });
   const sha = "a".repeat(40);
-  const request = vi.fn(async () => Response.json([{ sha }]));
+  const location = `https://codeload.github.com/example/shop/legacy.tar.gz/${sha}`;
+  const request = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json([{ sha }]))
+    .mockResolvedValueOnce(new Response(null, { status: 302, headers: { location } }))
+    .mockResolvedValueOnce(new Response(gzipSync(Buffer.alloc(1024))));
   let worker: ReturnType<typeof startWorker> | undefined;
   try {
     const fixture = { fixture: "demo-clean" };
@@ -49,7 +55,7 @@ it("streams a single mock review for a public URL and retains the result for RES
     expect(snapshot.result.findings).toHaveLength(6);
     expect(snapshot.result.actions).toHaveLength(5);
     expect(frames).toContain(snapshot.result.findings[0].title);
-    expect(request).toHaveBeenCalledTimes(1);
+    expect(request).toHaveBeenCalledTimes(3);
   } finally {
     await Promise.all([worker?.close(), app.close()]);
   }

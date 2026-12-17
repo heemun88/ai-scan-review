@@ -16,6 +16,7 @@ export interface ScanInput {
     signal: AbortSignal,
     context: Pick<ReportContext, "scanId" | "attempt">,
   ): Promise<string>;
+  prepare?(context: ReportContext, signal: AbortSignal): Promise<AsyncDisposable>;
   reports(
     context: ReportContext,
     signal: AbortSignal,
@@ -59,9 +60,14 @@ export function processScan(
     signal.throwIfAborted();
     if (!/^[a-f0-9]{40}$/.test(commitSha)) throw new ScanFailure("SCAN_FAILED");
     if (!attempt.commitSha) await attempt.pin(commitSha);
-    await stage(1, "RUNNING");
     const context = { repository, scanId, commitSha, attempt: attempt.attempt };
-    const { reports, origin, versions, guidance } = await input.reports({ ...context }, signal);
+    async function collectReports() {
+      // Release temporary input before analysis, even on cancellation or loss of the job lock.
+      await using _resource = await input.prepare?.({ ...context }, signal);
+      await stage(1, "RUNNING");
+      return await input.reports({ ...context }, signal);
+    }
+    const { reports, origin, versions, guidance } = await collectReports();
 
     const semgrep = reports.find((r) => r.source === "semgrep");
     const trivy = reports.find((r) => r.source === "trivy");

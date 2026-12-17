@@ -4,7 +4,7 @@ const byId = (id) => document.getElementById(id);
 const content = byId("content");
 const preview = document.body.hasAttribute("data-preview");
 const stages = {
-  Preparing: preview ? "Preparing preview" : "Looking up commit",
+  Preparing: preview ? "Preparing preview" : "Preparing repository",
   Scanning: "Simulating scan",
   "Analyzing findings": "Ranking sample risks",
   "Generating review": "Generating review",
@@ -160,7 +160,7 @@ function render(scan) {
         "span",
         preview
           ? "Synthetic preview. No GitHub lookup or code analysis."
-          : "Only the GitHub commit is looked up. Every repository gets the same synthetic findings. No code is analyzed.",
+          : "The worker downloads a temporary archive and deletes it after simulation. Every repository gets the same synthetic findings. No code is analyzed.",
       ),
     );
     content.append(notice);

@@ -108,6 +108,7 @@ it("explains simulation before submission and opens the accepted job after a ser
   expect(document.querySelector("#demo")).toBeNull();
   expect(get("#home").textContent).toContain("Simulated scan");
   expect(get("#home").textContent).toContain("default branch");
+  expect(get("#home").textContent).toContain("temporary archive");
   expect(get("#home").textContent).toContain("same synthetic findings");
   expect(get("#home").textContent).toContain("No code is analyzed");
   expect(get("#home").textContent).toContain("OpenAI");

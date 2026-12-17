@@ -1,7 +1,13 @@
+import { rm } from "node:fs/promises";
+import { dirname } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { Redis } from "ioredis";
 import { loadConfig, type WorkerConfig } from "./config/config.js";
-import { DownloadError, resolveCommit } from "./infrastructure/github/download.js";
+import {
+  DownloadError,
+  downloadRepository,
+  resolveCommit,
+} from "./infrastructure/github/download.js";
 import { createOpenAIProvider } from "./infrastructure/openai/provider.js";
 import { run } from "./infrastructure/process.js";
 import { createScanWorker } from "./infrastructure/queue/worker.js";
@@ -16,6 +22,7 @@ import { logger } from "./shared/logging.js";
 
 interface WorkerOptions {
   request?: typeof fetch;
+  directory?: string;
   signal?: AbortSignal;
 }
 
@@ -35,43 +42,59 @@ function lookupFailure(error: DownloadError, status: number | null) {
   return new ScanFailure("GITHUB_INVALID_RESPONSE");
 }
 
+type GitHubLog = Pick<ReturnType<typeof logger>, "info" | "warn">;
+
+async function githubOperation<T>(
+  log: GitHubLog,
+  context: { event: "github.commit" | "github.archive"; scanId: string; attempt: number },
+  signal: AbortSignal,
+  active: AbortSignal,
+  request: typeof fetch,
+  operation: (get: typeof fetch) => Promise<T>,
+) {
+  let githubStatus: number | null = null;
+  try {
+    const result = await operation(async (url, opts) => {
+      githubStatus = null;
+      const response = await request(url, opts);
+      githubStatus = response.status;
+      return response;
+    });
+    log.info({ ...context, githubStatus });
+    return result;
+  } catch (error) {
+    if (!(error instanceof DownloadError)) throw error;
+    const shuttingDown = active.aborted && !signal.aborted;
+    const failure = signal.aborted
+      ? new TransientFailure(0, "GITHUB_TIMEOUT")
+      : shuttingDown
+        ? new TransientFailure()
+        : lookupFailure(error, githubStatus);
+    log.warn({
+      ...context,
+      githubStatus,
+      code: shuttingDown ? "LOOKUP_ABORTED" : failure.code,
+      retryAfterMs: error.retryAfterMs || undefined,
+    });
+    throw failure;
+  }
+}
+
 export function githubResolver(
-  log: Pick<ReturnType<typeof logger>, "info" | "warn">,
+  log: GitHubLog,
   request = fetch,
   withShutdown: (signal: AbortSignal) => AbortSignal = (signal) => signal,
 ): ScanInput["resolve"] {
-  return async (repository, signal, { scanId, attempt }) => {
-    const context = { event: "github.commit", scanId, attempt };
-    let githubStatus: number | null = null;
+  return (repository, signal, { scanId, attempt }) => {
     const active = withShutdown(signal);
-    try {
-      const sha = await resolveCommit(
-        `https://github.com/${repository}`,
-        active,
-        async (url, opts) => {
-          const response = await request(url, opts);
-          githubStatus = response.status;
-          return response;
-        },
-      );
-      log.info({ ...context, githubStatus });
-      return sha;
-    } catch (error) {
-      if (!(error instanceof DownloadError)) throw error;
-      const shuttingDown = active.aborted && !signal.aborted;
-      const failure = signal.aborted
-        ? new TransientFailure(0, "GITHUB_TIMEOUT")
-        : shuttingDown
-          ? new TransientFailure()
-          : lookupFailure(error, githubStatus);
-      log.warn({
-        ...context,
-        githubStatus,
-        code: shuttingDown ? "LOOKUP_ABORTED" : failure.code,
-        retryAfterMs: error.retryAfterMs || undefined,
-      });
-      throw failure;
-    }
+    return githubOperation(
+      log,
+      { event: "github.commit", scanId, attempt },
+      signal,
+      active,
+      request,
+      (get) => resolveCommit(`https://github.com/${repository}`, active, get),
+    );
   };
 }
 
@@ -85,6 +108,31 @@ export function startWorker(config: WorkerConfig, options: WorkerOptions = {}) {
     config,
     {
       resolve: githubResolver(log, options.request, withShutdown),
+      async prepare({ repository, commitSha, scanId, attempt }, signal) {
+        const active = withShutdown(signal);
+        const { path } = await githubOperation(
+          log,
+          { event: "github.archive", scanId, attempt },
+          signal,
+          active,
+          options.request ?? fetch,
+          (request) =>
+            downloadRepository(`https://github.com/${repository}`, {
+              commitSha,
+              request,
+              signal: active,
+              directory: options.directory,
+              timeoutMs: config.scanTimeoutSeconds * 1000,
+              maxBytes: config.maxRepositorySizeMb * 1048576,
+            }),
+        );
+        return {
+          async [Symbol.asyncDispose]() {
+            await rm(dirname(path), { recursive: true, force: true, maxRetries: 3 });
+            log.info({ event: "github.archive.cleaned", scanId, attempt });
+          },
+        };
+      },
       async reports(context, signal) {
         try {
           return await mockReports(context, withShutdown(signal));

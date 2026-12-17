@@ -52,7 +52,7 @@ function worker(env: Environment) {
   return {
     ...common(env),
     workerConcurrency: integer("WORKER_CONCURRENCY", 2),
-    scanTimeoutSeconds: scanTimeoutSeconds(env),
+    ...download(env),
     maxReportBytes: integer("MAX_REPORT_BYTES", 2097152),
     aiEnabled: choice("AI_ENABLED", "true", ["true", "false"]) === "true",
     aiProvider: choice("AI_PROVIDER", "openai", ["openai"]),

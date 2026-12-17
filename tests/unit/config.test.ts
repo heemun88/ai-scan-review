@@ -17,6 +17,7 @@ describe("configuration", () => {
   it("supports deterministic review without a key", () => {
     expect(parseConfig({}, "worker")).toMatchObject({
       workerConcurrency: 2,
+      maxRepositorySizeMb: 100,
       scanTimeoutSeconds: 300,
       maxReportBytes: 2097152,
       aiEnabled: true,
@@ -77,8 +78,8 @@ it("loads only download limits independently of worker settings", () => {
       "download",
     ),
   ).toEqual({ maxRepositorySizeMb: 4, scanTimeoutSeconds: 7 });
-  expect(parseConfig({ MAX_REPOSITORY_SIZE_MB: "10x" }, "worker")).not.toHaveProperty(
-    "maxRepositorySizeMb",
+  expect(() => parseConfig({ MAX_REPOSITORY_SIZE_MB: "10x" }, "worker")).toThrow(
+    "MAX_REPOSITORY_SIZE_MB",
   );
   expect(() => parseConfig({ MAX_REPOSITORY_SIZE_MB: "10x" }, "download")).toThrow(
     "MAX_REPOSITORY_SIZE_MB",

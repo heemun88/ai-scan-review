@@ -7,15 +7,15 @@ flowchart LR
     B[Local browser] <-->|REST and SSE| A[Fastify API]
     A <-->|BullMQ| R[(Redis with AOF)]
     W[Worker] <-->|Jobs and reviews| R
-    W -->|Default branch SHA| G[Public GitHub]
+    W -->|Commit and archive| G[Public GitHub]
     W -->|Optional explanations| O[OpenAI]
 ```
 
 ## From submission to review
 
 1. The API returns a scan ID and a Location header. Concurrent submissions for a canonical repository reuse the active ID.
-2. The worker pins a public commit SHA for retries. Failed lookups produce an error or retry. The worker never fetches an archive.
-3. [Mock reports](../../src/modules/scanners/mock.ts) supply fixed Semgrep and Trivy examples tagged with the attempt, repository and commit. The UI discloses the simulation throughout the journey.
+2. The worker pins a public commit SHA for retries. Each attempt downloads that revision to a private temporary directory and validates the gzip stream against size limits. A failed download blocks simulation.
+3. [Mock reports](../../src/modules/scanners/mock.ts) supply fixed Semgrep and Trivy examples tagged with the attempt, repository and commit. The UI discloses the simulation throughout the journey. The worker removes the temporary archive as soon as the mock reports finish or simulation aborts.
 4. The processor validates both envelopes, normalizes severity, deduplicates findings and groups compatible fixes. Severity comes first, then the number of findings addressed. Optional AI adds explanations. The deterministic review survives provider failure.
 5. Redis holds the result under the job ID. REST and SSE both read the current snapshot. Only the API has a published loopback port.
 

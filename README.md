@@ -2,11 +2,11 @@
 
 A developer submits a public GitHub URL, follows the scan, and gets a short list of fixes ranked by risk. Each action links back to the findings it addresses. Optional OpenAI notes explain the impact and why a fix helps.
 
-**Start Scan uses simulated findings.** The worker looks up the latest default-branch commit on GitHub. Every repository gets the same fictional store example. No repository files are downloaded or analyzed by the application.
+**Start Scan uses simulated findings.** The worker downloads the public repository at the latest default-branch commit into a temporary directory. Every repository gets the same fictional store example. The worker deletes the archive after simulation. It never extracts, executes or analyzes repository files.
 
 ## Quick start
 
-Use Make and Docker with Compose v2 and Linux containers. The worker needs access to api.github.com. No API key or environment file is required.
+Use Make and Docker with Compose v2 and Linux containers. The worker needs access to `api.github.com` and `codeload.github.com`. No API key or environment file is required.
 
 ```sh
 make up
@@ -16,11 +16,11 @@ make up
 
 1. Open [the application](http://127.0.0.1:3000/) and enter `https://github.com/octocat/Hello-World` or another public repository with at least one commit. A trailing `.git` or slash is accepted. Branch, file and pull request URLs are rejected.
 2. Click **Start Scan**. The browser opens the scan link. The worker looks up the default branch without GitHub credentials.
-3. Follow the commit lookup, simulated scan, ranking and review generation. Fast stages can pass between updates.
+3. Follow repository preparation (commit lookup and download), simulated scan, ranking and review generation. Fast stages can pass between updates.
 4. Review the six example findings and five ranked actions. The Critical payment key could allow unauthorized refunds. The first action recommends revoking it, auditing recent refunds and loading a replacement from a secret manager.
 5. Choose **View evidence** for the upgrade of `@demo/bundle-reader` from `2.3.0` to `2.3.2`. Two advisories share that fix. Use **Clear filters** to see all six findings. Reload the link to reopen the retained report.
 
-The commit SHA identifies the lookup only. Source locations, packages and advisory IDs are fictional. With no OpenAI key the report still includes impacts, recommendations and evidence. See [AI and evidence](#ai-and-evidence) to enable and verify generated explanations.
+The commit SHA identifies the downloaded revision. Source locations, packages and advisory IDs are fictional. With no OpenAI key the report still includes impacts, recommendations and evidence. See [AI and evidence](#ai-and-evidence) to enable and verify generated explanations.
 
 Use `make logs` to follow the API, worker and Redis. Use `make down` to stop them while retaining the Redis volume. When upgrading from the two-queue version, let pending jobs finish and stop the old stack first. Legacy download receipts remain readable. The old demo queue is disconnected.
 
@@ -32,7 +32,7 @@ The first question the report answers is *what should I fix first?* The [review 
 
 | Choice | Why it fits this PoC | Trade-off |
 |---|---|---|
-| Real GitHub lookup and [mocked scans](src/modules/scanners/mock.ts) | The assignment permits simulated scans. A fixed example makes the review reproducible, while the API validates URLs locally and the worker handles inaccessible repositories and upstream failures. | Findings demonstrate the workflow and say nothing about the submitted code. |
+| Real GitHub download and [mocked scans](src/modules/scanners/mock.ts) | The assignment permits simulated scans. A fixed example makes the review reproducible, while the API validates URLs locally and the worker handles inaccessible repositories, download limits and upstream failures. | Findings demonstrate the workflow and say nothing about the submitted code. |
 | Node.js 24, TypeScript and Fastify | TypeScript shares contracts across the API and worker. Fastify uses route schemas for validation and OpenAPI documentation and serves the plain JavaScript UI. | The API and UI ship together. |
 | [One codebase](docs/decisions/001-modular-monolith.md), separate API and worker processes | The API returns a scan ID immediately. The worker handles GitHub requests, retries and optional AI calls independently of the browser connection. | Both processes need compatible job and report formats. |
 | [BullMQ and Redis](docs/decisions/002-bullmq-and-redis.md) | The same job holds progress and the final report. BullMQ deduplicates active submissions and recovers stalled work. The PoC only needs temporary links, so it can skip a second database. | Redis is an extra service and retention is bounded. An audit history would need durable storage. |
@@ -84,9 +84,14 @@ For local overrides copy [.env.example](.env.example) to an ignored `.env` and r
 | Both | `SCAN_MAX_RETRIES=2`, `SCAN_BACKOFF_DELAY_MS=2000` |
 | Both | `SCAN_RETENTION_SECONDS=86400`, `SCAN_MAX_COMPLETED_JOBS=1000`, `SCAN_MAX_FAILED_JOBS=200` |
 | Worker | `WORKER_CONCURRENCY=2`, `SCAN_TIMEOUT_SECONDS=300` per attempt |
+| Worker and download CLI | `MAX_REPOSITORY_SIZE_MB=100` for both compressed and expanded bytes (MiB) |
 | Worker | `MAX_REPORT_BYTES=2097152` per input and for the final serialized result |
 | Worker | `AI_ENABLED=true`, `AI_PROVIDER=openai`, `OPENAI_API_KEY=` (optional), `AI_MODEL=gpt-4.1-mini`, `AI_TIMEOUT_MS=30000` |
 | Compose only | `WORKER_CPUS=2`, `WORKER_MEMORY_LIMIT=1g`, `WORKER_TEMP_STORAGE_LIMIT=256m` |
+
+Each attempt [downloads](src/infrastructure/github/download.ts) the pinned revision into its own private folder under the worker’s temporary directory. The worker checks the gzip checksum and counts expanded bytes in memory. A failed download prevents the simulated review. A retry downloads the same revision again. The worker removes partial files on download failure and releases the verified archive when simulation ends, before ranking or calling OpenAI. Redis stores no archive or temporary path.
+
+Compose mounts `/tmp` as a shared tmpfs that disappears when the worker container stops. Allow enough space for concurrent archives when changing limits. Outside Compose, a hard process kill can leave temporary files behind.
 
 BullMQ retains terminal jobs and their results in Redis. Cleanup by age and count is lazy, triggered by later finalizations. A busy queue may evict results early and an idle one may retain them longer than a day. Redis uses a volume, no eviction and AOF with fsync every second. A crash can lose recent writes. This is temporary access without durable history.
 
@@ -104,7 +109,7 @@ Missing credentials, disabled AI, provider failures, invalid references, timeout
 
 Use Node.js 24, npm, Make and a running Docker daemon. Run `make ci` for a clean install, Biome checks, strict typing, Vitest with Redis Testcontainers, compilation and API and worker image builds. For faster iteration after `npm ci`, use `make lint` and `make test`. The [Start Scan test](tests/integration/start-scan.test.ts) exercises HTTP, BullMQ, Redis, worker, SSE and the persisted review with a stub GitHub response.
 
-Two optional tools stay outside the application. `make demo-test` builds an isolated image for offline checks on workshop markers only. See [third-party notices](THIRD_PARTY_NOTICES.md). The standalone `npm run download -- https://github.com/owner/repo` command downloads a public archive to a temporary directory, prints its path and leaves cleanup to the caller. The CLI reads `MAX_REPOSITORY_SIZE_MB=100` and `SCAN_TIMEOUT_SECONDS=300` by default. Only the CLI uses the archive size setting.
+Two optional tools stay outside the application. `make demo-test` builds an isolated image for offline checks on workshop markers only. See [third-party notices](THIRD_PARTY_NOTICES.md). The standalone `npm run download -- https://github.com/owner/repo` command downloads a public archive to a temporary directory, prints its path and leaves cleanup to the caller. The CLI reads `MAX_REPOSITORY_SIZE_MB=100` and `SCAN_TIMEOUT_SECONDS=300` by default. The worker uses the same limits and manages cleanup automatically.
 
 ## How I used coding agents
 
@@ -116,6 +121,6 @@ An independent agent review found that a GitHub timeout surfaced as a generic re
 
 ## GitHub diagnostics
 
-Run `docker compose logs -f worker` and match `scanId` to the ID in the scan link. Each commit lookup emits a `github.commit` event with the attempt and `githubStatus`. A null status means no HTTP response was received. Failures include a safe code and, when available, the requested retry delay in milliseconds. Logs omit repository URLs, response bodies and credentials.
+Run `docker compose logs -f worker` and match `scanId` to the ID in the scan link. Look for `github.commit` during resolution, `github.archive` for the download and `github.archive.cleaned` after removal of a verified archive. The first two events include the attempt and the last request’s `githubStatus`. A null status means no HTTP response was received. Failures include a safe code and, when available, the requested retry delay in milliseconds. Logs omit repository URLs, response bodies and credentials.
 
-GitHub can return 404 for a private or missing repository. The worker treats HTTP 429 or HTTP 403 with `Retry-After` or `X-RateLimit-Remaining: 0` as rate limiting. Other 403 responses indicate denied access. A 409 can indicate an empty repository. A commit lookup that exceeds the attempt deadline reports `GITHUB_TIMEOUT` after the last retry. Network errors, 408 and server errors use the transient retry budget. The final review screen shows a reason if the lookup fails.
+GitHub can return 404 for a private or missing repository. The worker treats HTTP 429 or HTTP 403 with `Retry-After` or `X-RateLimit-Remaining: 0` as rate limiting. Other 403 responses indicate denied access. A 409 can indicate an empty repository. A GitHub request that exceeds the attempt deadline reports `GITHUB_TIMEOUT` after the last retry. Network errors, 408 and server errors use the transient retry budget. The final review screen shows a reason if preparation fails.

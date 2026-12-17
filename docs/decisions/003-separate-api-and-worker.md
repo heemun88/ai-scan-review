@@ -10,7 +10,7 @@ GitHub requests and optional AI calls can outlive a browser connection. Run Fast
 
 Running jobs inside Fastify would tie their lifetime to API restarts. A shared worker keeps local setup simple and processes two jobs concurrently by default. Restarting it can interrupt both jobs. BullMQ can recover stalled jobs, so an attempt may repeat external work.
 
-The worker handles commit metadata and simulated reports in memory. It never downloads repository archives. Compose limits CPU, memory and the shared temporary filesystem for the whole worker. These limits provide no isolation between jobs. A compromised worker could access Redis and the provider key.
+The worker downloads one temporary archive per attempt and discards it after simulation. It checks gzip integrity and size without extracting repository files. The temporary mount is cleared on container stop. Compose limits CPU, memory and the shared temporary filesystem for the whole worker. These limits provide no isolation between jobs. A compromised worker could access Redis and the provider key.
 
 ## Reconsideration
 

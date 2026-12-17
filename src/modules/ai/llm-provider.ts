@@ -28,6 +28,8 @@ export interface Facts {
   actions: Pick<Review["actions"][number], "id" | "severity" | "manualReview" | "findingIds">[];
 }
 
+export class InsufficientQuotaError extends Error {}
+
 export interface LlmProvider {
   generate(
     input: Facts,

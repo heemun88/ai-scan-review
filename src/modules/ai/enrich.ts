@@ -3,6 +3,7 @@ import type { Review } from "../review/index.js";
 import {
   type Facts,
   type Guidance,
+  InsufficientQuotaError,
   type LlmProvider,
   type Prose,
   proseSchema,
@@ -19,7 +20,13 @@ export interface EnrichOptions {
   now?: () => number;
 }
 type Reason =
-  "disabled" | "missing-key" | "timeout" | "provider-error" | "invalid-output" | "size-limit";
+  | "disabled"
+  | "missing-key"
+  | "timeout"
+  | "provider-error"
+  | "insufficient-quota"
+  | "invalid-output"
+  | "size-limit";
 export type Analysis =
   | { mode: "DETERMINISTIC"; reason: Reason }
   | ({ mode: "AI_ENRICHED"; provider: "openai"; model: string } & Prose);
@@ -68,7 +75,7 @@ export async function enrichReview<T extends Review>(
     analysis: { mode: "DETERMINISTIC" as const, reason },
   });
   // Reserve space for the longest reason before starting any external work.
-  if (Buffer.byteLength(JSON.stringify(fallback("provider-error"))) > maxReportBytes)
+  if (Buffer.byteLength(JSON.stringify(fallback("insufficient-quota"))) > maxReportBytes)
     throw new ReportTooLargeError();
   if (!options.aiEnabled) return fallback("disabled");
   if (!provider) return fallback("missing-key");
@@ -98,8 +105,11 @@ export async function enrichReview<T extends Review>(
     const result = { ...review, analysis };
     if (Buffer.byteLength(JSON.stringify(result)) > maxReportBytes) return fallback("size-limit");
     return expired() ? fallback("timeout") : result;
-  } catch {
-    return fallback(expired() ? "timeout" : "provider-error");
+  } catch (error) {
+    if (expired()) return fallback("timeout");
+    return fallback(
+      error instanceof InsufficientQuotaError ? "insufficient-quota" : "provider-error",
+    );
   } finally {
     clearTimeout(timer);
   }

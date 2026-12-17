@@ -66,7 +66,7 @@ export const scanParams = Type.Object({ id });
 export const accepted = Type.Object({
   id,
   status: Type.String({
-    enum: ["QUEUED", "RUNNING", "RETRYING", "DOWNLOADED", "COMPLETED", "FAILED"],
+    enum: ["QUEUED", "RUNNING", "RETRYING", "COMPLETED", "FAILED"],
   }),
   deduplicated: Type.Boolean(),
 });

@@ -132,7 +132,7 @@ it("discards valid prose that arrives in the finalization window", async () => {
 
 it("checks fallback metadata before calling and measures the full enriched result in bytes", async () => {
   const provider = recording({ ...prose, summary: "界".repeat(400) });
-  const bytes = Buffer.byteLength(JSON.stringify(fallback("provider-error")));
+  const bytes = Buffer.byteLength(JSON.stringify(fallback("insufficient-quota")));
   await expect(
     enrichReview(review, { ...options, provider, maxReportBytes: bytes - 1 }),
   ).rejects.toThrow(ReportTooLargeError);
@@ -141,6 +141,20 @@ it("checks fallback metadata before calling and measures the full enriched resul
     fallback("size-limit"),
   );
   expect(provider.generate).toHaveBeenCalledTimes(1);
+});
+
+it.each([
+  [{ code: "insufficient_quota", message: "private" }, "insufficient-quota"],
+  [{ type: "insufficient_quota" }, "insufficient-quota"],
+  [{ message: "Credit balance exhausted." }, "insufficient-quota"],
+  [{ code: "rate_limit_exceeded" }, "provider-error"],
+  [{ message: "Unknown" }, "provider-error"],
+])("distinguishes quota exhaustion from other OpenAI 429s %#", async (error, reason) => {
+  const fetch = vi.fn(async () => Response.json({ error }, { status: 429 }));
+  vi.stubGlobal("fetch", fetch);
+  const provider = createOpenAIProvider("test-key");
+  expect(await enrichReview(review, { ...options, provider })).toEqual(fallback(reason));
+  expect(fetch).toHaveBeenCalledOnce();
 });
 
 it("requests strict Responses JSON without storage or retries", async () => {

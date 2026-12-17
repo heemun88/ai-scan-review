@@ -18,7 +18,6 @@ describe("configuration", () => {
     expect(parseConfig({}, "worker")).toMatchObject({
       workerConcurrency: 2,
       scanTimeoutSeconds: 300,
-      maxRepositorySizeMb: 100,
       maxReportBytes: 2097152,
       aiEnabled: true,
       aiProvider: "openai",
@@ -58,7 +57,6 @@ describe("configuration", () => {
     ["AI_MODEL", "  "],
     ["WORKER_CONCURRENCY", "0"],
     ["MAX_REPORT_BYTES", "99999999999999999"],
-    ["MAX_REPOSITORY_SIZE_MB", "10x"],
     ["AI_TIMEOUT_MS", "2147483648"],
     ["SCAN_TIMEOUT_SECONDS", "2147484"],
   ])("rejects %s=%s", (key, value) => {
@@ -79,6 +77,12 @@ it("loads only download limits independently of worker settings", () => {
       "download",
     ),
   ).toEqual({ maxRepositorySizeMb: 4, scanTimeoutSeconds: 7 });
+  expect(parseConfig({ MAX_REPOSITORY_SIZE_MB: "10x" }, "worker")).not.toHaveProperty(
+    "maxRepositorySizeMb",
+  );
+  expect(() => parseConfig({ MAX_REPOSITORY_SIZE_MB: "10x" }, "download")).toThrow(
+    "MAX_REPOSITORY_SIZE_MB",
+  );
   expect(parseConfig({}, "download")).toEqual({
     maxRepositorySizeMb: 100,
     scanTimeoutSeconds: 300,

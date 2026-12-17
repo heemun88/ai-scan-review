@@ -1,22 +1,45 @@
 # AI Scan Review
 
-Enter a public GitHub URL to explore a prioritized security review. **Start Scan uses simulated findings.** The worker looks up the latest default-branch commit on GitHub. Every repository gets the same fictional store example. No repository files are downloaded or analyzed by the application.
+A developer submits a public GitHub URL, follows the scan, and gets a short list of fixes ranked by risk. Each action links back to the findings it addresses. Optional OpenAI notes explain the impact and why a fix helps.
+
+**Start Scan uses simulated findings.** The worker looks up the latest default-branch commit on GitHub. Every repository gets the same fictional store example. No repository files are downloaded or analyzed by the application.
 
 ## Quick start
 
-Use Docker with Compose v2 and Linux containers. The worker needs access to api.github.com. No API key or environment file is required.
+Use Make and Docker with Compose v2 and Linux containers. The worker needs access to api.github.com. No API key or environment file is required.
 
 ```sh
 make up
 ```
 
-Open [the application](http://127.0.0.1:3000/), enter `https://github.com/octocat/Hello-World` or your public repository URL and click **Start Scan**. Follow progress, then reload the scan link to reopen the report. An inaccessible or empty repository cannot produce a review.
+### Walk through the assignment
 
-Expect six findings and five actions. Start with the fictional payment credential marked Critical. Open the suggested package upgrade to see why it covers two advisories. Source locations, package names, versions and advisory IDs are examples. The commit SHA identifies the lookup only.
+1. Open [the application](http://127.0.0.1:3000/) and enter `https://github.com/octocat/Hello-World` or another public repository with at least one commit. A trailing `.git` or slash is accepted. Branch, file and pull request URLs are rejected.
+2. Click **Start Scan**. The browser opens the scan link. The worker looks up the default branch without GitHub credentials.
+3. Follow the commit lookup, simulated scan, ranking and review generation. Fast stages can pass between updates.
+4. Review the six example findings and five ranked actions. The Critical payment key could allow unauthorized refunds. The first action recommends revoking it, auditing recent refunds and loading a replacement from a secret manager.
+5. Choose **View evidence** for the upgrade of `@demo/bundle-reader` from `2.3.0` to `2.3.2`. Two advisories share that fix. Use **Clear filters** to see all six findings. Reload the link to reopen the retained report.
+
+The commit SHA identifies the lookup only. Source locations, packages and advisory IDs are fictional. With no OpenAI key the report still includes impacts, recommendations and evidence. See [AI and evidence](#ai-and-evidence) to enable and verify generated explanations.
 
 Use `make logs` to follow the API, worker and Redis. Use `make down` to stop them while retaining the Redis volume. When upgrading from the two-queue version, let pending jobs finish and stop the old stack first. Legacy download receipts remain readable. The old demo queue is disconnected.
 
 **Local evaluation only.** Keep the service on loopback. Anyone with access and a scan link can read the retained review. There is no authentication or tenant isolation.
+
+## Product and technical decisions
+
+The first question the report answers is *what should I fix first?* The [review engine](src/modules/review/prioritization.ts) sorts actions by severity, then by the number of findings they address. A stable ID breaks ties. In the example, revoking the Critical payment key comes first. Among High actions, one package upgrade takes priority because it addresses two advisories. Users can inspect the evidence behind that grouping.
+
+| Choice | Why it fits this PoC | Trade-off |
+|---|---|---|
+| Real GitHub lookup and [mocked scans](src/modules/scanners/mock.ts) | The assignment permits simulated scans. A fixed example makes the review reproducible, while the API validates URLs locally and the worker handles inaccessible repositories and upstream failures. | Findings demonstrate the workflow and say nothing about the submitted code. |
+| Node.js 24, TypeScript and Fastify | TypeScript shares contracts across the API and worker. Fastify uses route schemas for validation and OpenAPI documentation and serves the plain JavaScript UI. | The API and UI ship together. |
+| [One codebase](docs/decisions/001-modular-monolith.md), separate API and worker processes | The API returns a scan ID immediately. The worker handles GitHub requests, retries and optional AI calls independently of the browser connection. | Both processes need compatible job and report formats. |
+| [BullMQ and Redis](docs/decisions/002-bullmq-and-redis.md) | The same job holds progress and the final report. BullMQ deduplicates active submissions and recovers stalled work. The PoC only needs temporary links, so it can skip a second database. | Redis is an extra service and retention is bounded. An audit history would need durable storage. |
+| [REST and server-sent events](docs/decisions/004-sse-over-polling.md) | Progress flows from server to browser. SSE pushes snapshots over one connection. REST provides the current state on reload or reconnect. | A slow client may skip intermediate stages. Each snapshot contains enough data to render the current view. |
+| [Deterministic ranking and optional AI](docs/decisions/005-deterministic-review-with-ai-enrichment.md) | Users get the same priorities and evidence even without a key. The model can explain existing findings but cannot change their rank. | Generated explanations still need human review. |
+
+See the [architecture diagram](docs/architecture/overview.md) and [acceptance checks](docs/acceptance.md) for the full flow and verification results.
 
 ## HTTP and live updates
 
@@ -26,7 +49,7 @@ curl -i http://127.0.0.1:3000/api/scans \
   -d '{"repositoryUrl":"https://github.com/octocat/Hello-World"}'
 ```
 
-Overlapping submissions reuse the active job. After completion a new submission gets a fresh ID. The worker retries transient failures within the configured budget. See [Swagger UI](http://127.0.0.1:3000/docs).
+The API lowercases the owner and repository name and removes a trailing slash and optional `.git` suffix. Overlapping submissions for that canonical repository reuse the active job. After completion a new submission gets a fresh ID. The worker [retries transient failures](docs/decisions/006-job-level-retries.md) up to twice by default. Once pinned, the commit stays fixed across retries. See [Swagger UI](http://127.0.0.1:3000/docs).
 
 | Route | Contract |
 |---|---|
@@ -37,18 +60,22 @@ Overlapping submissions reuse the active job. After completion a new submission 
 | `GET /api/scans/:id/events` | Server-sent events with full JSON snapshots |
 | `GET /scans/:id` | Browser view for the same ID |
 
-For example, set `BASE` to `http://127.0.0.1:3000` and `ID` to the UUID at the end of the browser's scan URL. Run during progress or after completion.
+Replace `<uuid>` with the ID from the POST response or browser link.
 
 ```sh
+BASE=http://127.0.0.1:3000
+ID='<uuid>'
 curl -i "$BASE/api/scans/$ID"
 curl -N -H 'Accept: text/event-stream' "$BASE/api/scans/$ID/events"
 ```
 
-Each `data:` frame replaces the previous snapshot. On reconnect read the latest state. Close EventSource on DOWNLOADED, COMPLETED or FAILED to prevent automatic reconnect. On disconnect the UI checks REST. A 404 means unknown or expired. Other problem responses include 400 for invalid input, 429 for throttling and 503 for unavailable dependencies.
+New jobs start in `QUEUED`, move to `RUNNING` and may enter `RETRYING` before another attempt. Each SSE `data:` frame replaces the previous snapshot. Close EventSource on `COMPLETED` or `FAILED` to prevent automatic reconnect. Legacy download receipts also close the stream with `DOWNLOADED`. On disconnect the UI checks REST.
+
+HTTP errors use RFC 9457 `application/problem+json` with `code` and `requestId`. Expect 400 for invalid input, 404 for an unknown or expired scan, 429 for submission throttling and 503 for queue unavailability. A GitHub failure after submission appears in the job snapshot under `error.code` and `error.message`.
 
 ## Configuration
 
-For local overrides copy [.env.example](.env.example) to an ignored `.env` and restart Compose. Processes validate their settings at startup.
+For local overrides copy [.env.example](.env.example) to an ignored `.env` and run `make up` again to apply changes. Processes validate their settings at startup.
 
 | Scope | Settings and defaults |
 |---|---|
@@ -69,20 +96,26 @@ To enable optional explanations, set `OPENAI_API_KEY` in the local `.env` and ru
 
 The processor validates both reports against the scan, attempt and pinned commit before producing a deterministic review. Exact duplicates collapse. Conflicting fixes stay visible for manual review. AI can add prose only. With a worker key and AI enabled, one OpenAI request per attempt may send severity counts and up to ten actions with five finding references each. Fields include opaque IDs, severity, source, conflict and manual-review flags. For the built-in simulated findings the worker also sends the locally authored title, description, potential impact and proposed fix. The model explains why the fix helps and how one update can address multiple findings. Repository URLs, commit SHAs, file paths, source code, raw reports, credentials and evidence text are excluded from the model input.
 
-Missing credentials, disabled AI, provider failures, invalid references, timeout or excessive output preserve the deterministic review with a reason. The processor reserves five seconds for finalization. Check AI explanations against the linked evidence. Schema validation cannot establish truth. The configured model has no live verification here.
+The [OpenAI adapter](src/infrastructure/openai/provider.ts) requests structured output with `store: false` and SDK retries disabled. The worker checks the response schema and all referenced IDs. If the deterministic review itself exceeds the size limit, the job fails with `SIZE_LIMIT`.
+
+Missing credentials, disabled AI, provider failures, invalid references, timeout or excessive output preserve the deterministic review with a reason. For exhausted API credits, the UI and `result.analysis.reason` show `insufficient-quota`. Other OpenAI HTTP 429 responses retain `provider-error`. The processor reserves five seconds for finalization. Check AI explanations against the linked evidence. Schema validation cannot establish truth. A completed job can use either mode. The UI labels generated notes **AI notes by OpenAI** and shows the model. Check `result.analysis.mode` for `AI_ENRICHED` or `DETERMINISTIC` before attributing the explanation to OpenAI.
 
 ## Verification and development
 
 Use Node.js 24, npm, Make and a running Docker daemon. Run `make ci` for a clean install, Biome checks, strict typing, Vitest with Redis Testcontainers, compilation and API and worker image builds. For faster iteration after `npm ci`, use `make lint` and `make test`. The [Start Scan test](tests/integration/start-scan.test.ts) exercises HTTP, BullMQ, Redis, worker, SSE and the persisted review with a stub GitHub response.
 
-Two optional tools stay outside the application. `make demo-test` builds an isolated image for offline checks on workshop markers only. See [third-party notices](THIRD_PARTY_NOTICES.md). The standalone `npm run download -- https://github.com/owner/repo` command downloads a public archive to a temporary directory, prints its path and leaves cleanup to the caller. `MAX_REPOSITORY_SIZE_MB` applies to this command.
+Two optional tools stay outside the application. `make demo-test` builds an isolated image for offline checks on workshop markers only. See [third-party notices](THIRD_PARTY_NOTICES.md). The standalone `npm run download -- https://github.com/owner/repo` command downloads a public archive to a temporary directory, prints its path and leaves cleanup to the caller. The CLI reads `MAX_REPOSITORY_SIZE_MB=100` and `SCAN_TIMEOUT_SECONDS=300` by default. Only the CLI uses the archive size setting.
 
-Codex and delegated coding agents helped plan, implement, test, review and document the project. Mocked scans keep the exercise reproducible across repositories. Real repository analysis, private repository access and durable history are outside this PoC.
+## How I used coding agents
 
-[Architecture and decisions](docs/architecture/overview.md) · [Acceptance checks](docs/acceptance.md)
+I used Codex to turn the customer request into a [design](docs/superpowers/specs/2026-12-16-ai-scan-review-design.md) and an [implementation plan](docs/superpowers/plans/2026-12-16-ai-scan-review-implementation.md). I chose the product scope and technical trade-offs. After rereading the assignment, I narrowed the original scanner design to one **Start Scan** flow with simulated findings. The design records why the scope changed, and the plan links each delivered step to its checks.
 
-### GitHub diagnostics
+I split implementation and review into focused tasks. Codex and its subagents worked on the worker, simulated reports, AI integration and automated tests. I asked for explicit tests of failure cases, including a worker crash and exhausted OpenAI credits.
+
+An independent agent review found that a GitHub timeout surfaced as a generic retry failure. Codex preserved the cause through retries and added a [regression test](tests/integration/github.test.ts) that lets a request hang until cancellation. I used the [acceptance results](docs/acceptance.md) to check what the running application actually demonstrated, including the fallback when the live OpenAI account had no credits.
+
+## GitHub diagnostics
 
 Run `docker compose logs -f worker` and match `scanId` to the ID in the scan link. Each commit lookup emits a `github.commit` event with the attempt and `githubStatus`. A null status means no HTTP response was received. Failures include a safe code and, when available, the requested retry delay in milliseconds. Logs omit repository URLs, response bodies and credentials.
 
-GitHub can return 404 for a private or missing repository. A 403 with quota or retry headers and a 429 indicate rate limiting. Other 403 responses indicate denied access. A 409 can indicate an empty repository. Network errors, 408 and server errors use the transient retry budget. The final review screen shows a reason if the lookup fails.
+GitHub can return 404 for a private or missing repository. The worker treats HTTP 429 or HTTP 403 with `Retry-After` or `X-RateLimit-Remaining: 0` as rate limiting. Other 403 responses indicate denied access. A 409 can indicate an empty repository. A commit lookup that exceeds the attempt deadline reports `GITHUB_TIMEOUT` after the last retry. Network errors, 408 and server errors use the transient retry budget. The final review screen shows a reason if the lookup fails.

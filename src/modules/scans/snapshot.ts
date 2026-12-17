@@ -7,6 +7,7 @@ export const failureMessages = {
   GITHUB_ACCESS_DENIED: "GitHub denied access. Check that the repository allows public access.",
   GITHUB_RATE_LIMITED:
     "GitHub’s API rate limit was reached. Wait for the limit to reset, then start a new scan.",
+  GITHUB_TIMEOUT: "GitHub did not return the latest commit in time. Try again later.",
   GITHUB_UNAVAILABLE:
     "Could not reach GitHub or its service is temporarily unavailable. Try again later.",
   GITHUB_CONFLICT:

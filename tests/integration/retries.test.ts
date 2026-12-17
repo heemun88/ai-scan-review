@@ -124,3 +124,32 @@ it("waits for timed-out work to terminate and discards late results", async () =
     release.resolve();
   }
 }, 10000);
+
+it("drains an active review on shutdown even when a concurrent review fails", async () => {
+  const release = Promise.withResolvers<void>();
+  const started = Promise.withResolvers<void>();
+  try {
+    const { id } = await start(
+      async (context) => {
+        if (context.repository === "test/fail") throw new ScanFailure("INVALID_REPORT");
+        started.resolve();
+        await release.promise;
+        return pair(context);
+      },
+      { WORKER_CONCURRENCY: "2" },
+    );
+    await started.promise;
+    const failed = await queue.submit("test/fail");
+    await waitForStatus(queue, failed.id, "FAILED");
+    const closing = worker.close();
+    expect((await queue.get(id))?.status).toBe("RUNNING");
+    release.resolve();
+    await closing;
+    expect(await queue.get(id)).toMatchObject({
+      status: "COMPLETED",
+      result: { metadata: { origin: "synthetic" } },
+    });
+  } finally {
+    release.resolve();
+  }
+}, 15000);

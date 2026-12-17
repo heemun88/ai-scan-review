@@ -27,7 +27,8 @@ export async function withinAttempt<T>(
     if (controller.signal.aborted || Date.now() >= deadlineMs) throw new TransientFailure();
     return value;
   } catch (error) {
-    if (controller.signal.aborted) throw new TransientFailure();
+    if (controller.signal.aborted && !(error instanceof TransientFailure))
+      throw new TransientFailure();
     throw error;
   } finally {
     clearTimeout(timer);

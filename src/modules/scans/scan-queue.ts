@@ -1,7 +1,7 @@
 import type { ScanSnapshot } from "./snapshot.js";
 export interface Submission {
   id: string;
-  status: ScanSnapshot["status"];
+  status: Exclude<ScanSnapshot["status"], "DOWNLOADED">;
   deduplicated: boolean;
 }
 export interface ScanQueue {

@@ -36,6 +36,7 @@ const reasons = {
   timeout: "AI assistance timed out.",
   "invalid-output": "The AI response could not be verified.",
   "size-limit": "AI notes exceeded the report size limit.",
+  "insufficient-quota": "OpenAI API quota exhausted (insufficient-quota). Check API billing.",
   "provider-error": "OpenAI was unavailable.",
 };
 

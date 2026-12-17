@@ -1,4 +1,4 @@
-export type JobMode = "download" | "review";
+export const reviewJob = "review";
 export const queueName = "scans";
 
 export function connection(url: string, blocking = false) {

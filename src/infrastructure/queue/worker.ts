@@ -7,7 +7,7 @@ import {
   type ScanInput,
   TransientFailure,
 } from "../../modules/scans/index.js";
-import { connection, type JobMode, queueName } from "./connection.js";
+import { connection, queueName, reviewJob } from "./connection.js";
 import type { JobResult, ScanData } from "./queue.js";
 
 // BullMQ's updateData and updateProgress don't accept lock tokens. Keep the
@@ -59,43 +59,34 @@ export function createScanWorker(
   provider?: LlmProvider,
   timings?: { lockDuration: number; stalledInterval: number },
 ) {
-  return createJobWorker(
-    config,
-    "review",
-    (attempt) => processScan(config, attempt, input, provider),
-    timings,
-  );
-}
-
-export function createJobWorker(
-  config: WorkerConfig,
-  name: JobMode,
-  processAttempt: (attempt: Parameters<typeof processScan>[1]) => Promise<JobResult>,
-  timings?: { lockDuration: number; stalledInterval: number },
-) {
   const lockDuration = timings?.lockDuration ?? 30000;
   const worker: Worker<ScanData, JobResult> = new Worker<ScanData, JobResult>(
     queueName,
     async (job, token) => {
       const id = job.id;
-      if (!id || !token || job.name !== name) throw new UnrecoverableError("SCAN_FAILED");
+      if (!id || !token || job.name !== reviewJob) throw new UnrecoverableError("SCAN_FAILED");
       try {
-        return await processAttempt({
-          scanId: id,
-          repository: job.data.repository,
-          commitSha: job.data.commitSha,
-          attempt: job.attemptsStarted,
-          pin: async (commitSha) => {
-            const data = { repository: job.data.repository, commitSha };
-            await writeOwned(worker, id, token, "data", data);
-            job.data = data;
+        return await processScan(
+          config,
+          {
+            scanId: id,
+            repository: job.data.repository,
+            commitSha: job.data.commitSha,
+            attempt: job.attemptsStarted,
+            pin: async (commitSha) => {
+              const data = { repository: job.data.repository, commitSha };
+              await writeOwned(worker, id, token, "data", data);
+              job.data = data;
+            },
+            progress: async (value) => {
+              await writeOwned(worker, id, token, "progress", value);
+              job.progress = value;
+              worker.emit("progress", job, value);
+            },
           },
-          progress: async (value) => {
-            await writeOwned(worker, id, token, "progress", value);
-            job.progress = value;
-            worker.emit("progress", job, value);
-          },
-        });
+          input,
+          provider,
+        );
       } catch (error) {
         if (error instanceof TransientFailure) {
           if (job.attemptsMade + 1 >= (job.opts.attempts ?? 1))

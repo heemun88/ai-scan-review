@@ -3,7 +3,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { Queue } from "bullmq";
 import type { ApiConfig, WorkerConfig } from "../../config/config.js";
 import type { ScanQueue, ScanResult, Submission } from "../../modules/scans/index.js";
-import { connection, type JobMode, queueName } from "./connection.js";
+import { connection, queueName, reviewJob } from "./connection.js";
 import { readSnapshot } from "./snapshot.js";
 export type JobResult = ScanResult | { archiveBytes: number };
 export interface ScanData {
@@ -14,10 +14,7 @@ export class RedisScanQueue implements ScanQueue {
   private readonly startup: Promise<void>;
   private initialized = false;
   readonly queue: Queue<ScanData, JobResult>;
-  constructor(
-    config: ApiConfig | WorkerConfig,
-    private readonly mode: JobMode = "review",
-  ) {
+  constructor(config: ApiConfig | WorkerConfig) {
     const age = config.scanRetentionSeconds;
     this.queue = new Queue<ScanData, JobResult>(queueName, {
       connection: connection(config.redisUrl),
@@ -47,7 +44,7 @@ export class RedisScanQueue implements ScanQueue {
     await this.requireConnection();
     const candidate = randomUUID();
     const { id } = await this.queue.add(
-      this.mode,
+      reviewJob,
       { repository },
       { jobId: candidate, deduplication: { id: repository } },
     );
@@ -62,7 +59,7 @@ export class RedisScanQueue implements ScanQueue {
       active: "RUNNING",
       delayed: "RETRYING",
       failed: "FAILED",
-      completed: this.mode === "download" ? "DOWNLOADED" : "COMPLETED",
+      completed: "COMPLETED",
     };
     return { id, status: statuses[state], deduplicated: id !== candidate };
   }

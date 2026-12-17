@@ -58,11 +58,16 @@ export function githubResolver(
       return sha;
     } catch (error) {
       if (!(error instanceof DownloadError)) throw error;
-      const failure = active.aborted ? new TransientFailure() : lookupFailure(error, githubStatus);
+      const shuttingDown = active.aborted && !signal.aborted;
+      const failure = signal.aborted
+        ? new TransientFailure(0, "GITHUB_TIMEOUT")
+        : shuttingDown
+          ? new TransientFailure()
+          : lookupFailure(error, githubStatus);
       log.warn({
         ...context,
         githubStatus,
-        code: active.aborted ? "LOOKUP_ABORTED" : failure.code,
+        code: shuttingDown ? "LOOKUP_ABORTED" : failure.code,
         retryAfterMs: error.retryAfterMs || undefined,
       });
       throw failure;

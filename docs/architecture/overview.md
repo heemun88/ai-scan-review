@@ -34,7 +34,7 @@ stateDiagram-v2
     FAILED --> [*]: retention removal
 ```
 
-Clients may miss intermediate states. Queue events trigger reads, and a five-second reconciliation interval covers lost updates. Heartbeat comments run every fifteen seconds. Terminal states close the stream. After removal the same URL returns an unavailable view and the API returns 404. Submitting again after a terminal state creates a different ID in the queue tests.
+Clients may miss intermediate states. Queue events trigger reads, and a five-second reconciliation interval covers lost updates. Heartbeat comments run every fifteen seconds. Terminal states close the stream. After removal the same URL returns an unavailable view and the API returns 404. Submitting again after a terminal state creates a new ID. Legacy download receipts can still return the terminal state `DOWNLOADED`. New jobs follow the diagram above.
 
 ## Decisions
 

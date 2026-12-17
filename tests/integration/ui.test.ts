@@ -272,6 +272,13 @@ it("resyncs through REST on disconnect and stops on expiry", async () => {
   expect(get("main").textContent).toContain("expired");
   expect(streams).toHaveLength(1);
 });
+it("explains exhausted OpenAI quota in the rules-based review", async () => {
+  const analysis = { mode: "DETERMINISTIC", reason: "insufficient-quota" };
+  request.mockResolvedValueOnce(Response.json({ ...empty, result: { ...empty.result, analysis } }));
+  await load();
+  expect(get(".mode").textContent).toContain("insufficient-quota");
+});
+
 it("distinguishes an empty review from a failed scan", async () => {
   request.mockResolvedValueOnce(Response.json(empty));
   await load();

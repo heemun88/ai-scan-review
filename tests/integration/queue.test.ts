@@ -169,12 +169,23 @@ it("acknowledges accepted work from one state read even during rapid transitions
   }
 });
 
-it("reports a download that finished before submission returned", async () => {
-  const queue = new RedisScanQueue(config({ REDIS_URL: `${config().redisUrl}/4` }), "download");
+it("still reads retained download receipts from earlier versions", async () => {
+  const settings = config({ REDIS_URL: `${config().redisUrl}/4` });
+  const queue = new RedisScanQueue(settings);
+  const worker = new Worker(queue.queue.name, async () => ({ archiveBytes: 123 }), {
+    connection: { url: settings.redisUrl },
+  });
   try {
-    vi.spyOn(queue.queue, "getJobState").mockResolvedValue("completed");
-    expect((await queue.submit("test/download")).status).toBe("DOWNLOADED");
+    const job = await queue.queue.add("download", {
+      repository: "test/download",
+      commitSha: "a".repeat(40),
+    });
+    expect(await waitForStatus(queue, String(job.id), "DOWNLOADED")).toMatchObject({
+      mode: "download",
+      archiveBytes: 123,
+    });
   } finally {
+    await worker.close();
     await queue.close();
   }
 });

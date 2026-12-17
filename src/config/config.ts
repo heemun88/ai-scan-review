@@ -29,10 +29,14 @@ function api(env: Environment) {
   return { ...common(env), port: settings(env).integer("PORT", 3000, 65535) };
 }
 
+function scanTimeoutSeconds(env: Environment) {
+  return settings(env).integer("SCAN_TIMEOUT_SECONDS", 300, Math.floor(maxTimerMs / 1000));
+}
+
 function download(env: Environment) {
   const { integer } = settings(env);
   return {
-    scanTimeoutSeconds: integer("SCAN_TIMEOUT_SECONDS", 300, Math.floor(maxTimerMs / 1000)),
+    scanTimeoutSeconds: scanTimeoutSeconds(env),
     maxRepositorySizeMb: integer(
       "MAX_REPOSITORY_SIZE_MB",
       100,
@@ -48,7 +52,7 @@ function worker(env: Environment) {
   return {
     ...common(env),
     workerConcurrency: integer("WORKER_CONCURRENCY", 2),
-    ...download(env),
+    scanTimeoutSeconds: scanTimeoutSeconds(env),
     maxReportBytes: integer("MAX_REPORT_BYTES", 2097152),
     aiEnabled: choice("AI_ENABLED", "true", ["true", "false"]) === "true",
     aiProvider: choice("AI_PROVIDER", "openai", ["openai"]),

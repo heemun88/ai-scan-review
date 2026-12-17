@@ -147,3 +147,30 @@ it.each([
   },
   15000,
 );
+
+it("preserves the GitHub timeout after retrying a stalled request", async () => {
+  const settings = config({
+    LOG_LEVEL: "silent",
+    SCAN_MAX_RETRIES: "1",
+    SCAN_TIMEOUT_SECONDS: "1",
+  });
+  const queue = new RedisScanQueue(settings);
+  const request = vi.fn<typeof fetch>(
+    async (_, init) =>
+      new Promise<Response>((_, reject) => {
+        init?.signal?.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
+      }),
+  );
+  const worker = startWorker(settings, { request });
+  try {
+    const { id } = await queue.submit("owner/timeout");
+    expect(await waitForStatus(queue, id, "FAILED")).toMatchObject({
+      attempt: 2,
+      error: { code: "GITHUB_TIMEOUT" },
+    });
+    expect(request).toHaveBeenCalledTimes(2);
+  } finally {
+    await worker.close();
+    await queue.close();
+  }
+}, 15000);
